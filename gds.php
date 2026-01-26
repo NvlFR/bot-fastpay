@@ -16,21 +16,23 @@ $host = "https://gds-id.sqiva.com";
 $host = "https://gds-id.sqiva.com";
 
 // Argument Parsing for Worker Mode
-$options = getopt("", ["task:", "tab:"]);
+$options = getopt("", ["task:", "tab:", "delay:", "email:"]); // Added delay & email
 $isWorker = isset($options['task']);
 $workerTabId = $options['tab'] ?? 1;
+$workerDelay = $options['delay'] ?? 0;
+$workerEmail = $options['email'] ?? "";
 
 if ($isWorker) {
     $tab = $workerTabId;
     $taskId = $options['task'];
-    echo "Starting Worker Process [Task: $taskId, Tab: $tab]...\n";
+    // Silent startup or formatted output later
+    $tab = $workerTabId;
+    $taskId = $options['task'];
 } else {
-    $tab = 1; // Default for Manager Mode if needed, but Manager handles multiple tabs
+    $tab = "Induk"; 
 }
 
-
 include "includer.php";
-
 
 // Account Management Logic
 $accountsFile = "accounts.json";
@@ -46,11 +48,12 @@ function saveAccounts($accounts) {
     file_put_contents($accountsFile, json_encode($accounts, JSON_PRETTY_PRINT));
 }
 
-// Worker Mode Bypass: Skip Account Menu
+// --- MASTER MODE FLOW ---
 if (!$isWorker) {
     $accounts = loadAccounts();
-    
-    // Account Selection Menu
+    $activeAccount = null;
+
+    // 1. ACCOUNT MANAGER LOOP
     while (true) {
         echo "\n{$Ungu}=== ACCOUNT MANAGER ==={$Putih}\n";
         echo "Pilih Akun:\n";
@@ -73,7 +76,6 @@ if (!$isWorker) {
             if (strtolower($confirm) == 'y') {
                 $accounts = [];
                 saveAccounts($accounts);
-                // Also clear cookies
                 array_map('unlink', glob("cookie_*")); 
                 echo "{$Hijau}Semua akun & sesi berhasil dihapus.{$Putih}\n";
             }
@@ -83,206 +85,114 @@ if (!$isWorker) {
             echo "\n{$Ungu}=== TAMBAH AKUN BARU ==={$Putih}\n";
             $u = readline("Username (GDS): ");
             $p = readline("Password (GDS): ");
+            // ChatID is only asked for the first account usually, but let's just ask if missing
+            $c = readline("ChatID Telegram: ");
+            $e = readline("Email (Default): "); // Optional fallback
             
-            // Smart Logic: Reuse Email/ChatID if exists
-            if (!empty($accounts)) {
-                $lastAcc = end($accounts); // Use latest or first, user said "jarang ubah"
-                $e = $lastAcc['email'];
-                $c = $lastAcc['chatId'];
-                // Silent reuse
-            } else {
-                $e = readline("Email: ");
-                $c = readline("ChatID Telegram: ");
-            }
-            
-            $accounts[] = [
-                'username' => $u,
-                'password' => $p,
-                'email' => $e,
-                'chatId' => $c
-            ];
+            $accounts[] = [ 'username' => $u, 'password' => $p, 'email' => $e, 'chatId' => $c ];
             saveAccounts($accounts);
             echo "{$Hijau}Akun berhasil ditambahkan!{$Putih}\n";
-            // Loop again to select
         } elseif (isset($accounts[$pilih - 1])) {
-            // Select Account
+            // Select Account & Login Immediately
             $activeAccount = $accounts[$pilih - 1];
-            $currentIdx = $pilih - 1; // Save index for editing later
-            break;
-        } else {
-            echo "{$Merah}Pilihan tidak valid!{$Putih}\n";
+            $currentIdx = $pilih - 1; 
+
+            // Credentials
+            $username = $activeAccount['username'];
+            $password = $activeAccount['password'];
+            $emPemesanGlobal = $activeAccount['email'];
+            $chatIdGlobal = $activeAccount['chatId'];
+            
+            // Cookie Setup
+            $cookieFile = "cookie_" . md5($username);
+            $activeCookieFile = "active_cookie.txt"; 
+
+            // Login Check
+            $cookie = @file_get_contents($cookieFile);
+            $session = getBalance($cookie) ?? '';
+            
+            if ($session == null) {
+                echo "{$Kuning}Sesi kadaluarsa atau belum login. Mencoba login...{$Putih}\n";
+                $login = Fungsi::parse(signin($username, $password));
+                $cookie = $login['cookie'];
+                if (!$cookie) { echo "{$Merah}Login Gagal.{$Putih}\n"; continue; } // Retry loop
+                file_put_contents($cookieFile, $cookie);
+                file_put_contents($activeCookieFile, $cookie);
+            } else {
+                echo "{$Hijau}Login berhasil menggunakan sesi tersimpan!{$Putih}\n";
+                file_put_contents($activeCookieFile, $cookie);
+            }
+            break; // Exit Account Loop -> Go to Master Menu
         }
     }
 
-    // Set Active Credentials
-    $username = $activeAccount['username'];
-    $password = $activeAccount['password'];
-    $emPemesanGlobal = $activeAccount['email'];
-    $chatIdGlobal = $activeAccount['chatId'];
-    
-    // Config files are now account-specific
-    $cookieFile = "cookie_" . md5($username);
-    $activeCookieFile = "active_cookie.txt"; // Shared with workers
+    echo "{$Kuning}informasi:$Putih Anda saat ini login sebagai: {$Hijau}$username{$Putih}\n";
+    echo "{$Kuning}informasi:$Putih Anda saat ini berada di Tab Induk\n";
 
-    // Login / Session Check
-    $cookie = @file_get_contents($cookieFile);
-    $session = getBalance($cookie) ?? '';
-    
-    if ($session == null) {
-        echo "{$Kuning}Sesi kadaluarsa atau belum login. Mencoba login...{$Putih}\n";
-        $login = Fungsi::parse(signin($username, $password));
-        $cookie = $login['cookie'];
-        file_put_contents($cookieFile, $cookie);
-        // Also update shared cookie file
-        file_put_contents($activeCookieFile, $cookie);
-    } else {
-        echo "{$Hijau}Login berhasil menggunakan sesi tersimpan!{$Putih}\n";
-        // Ensure shared cookie is up to date
-        file_put_contents($activeCookieFile, $cookie);
-    }
-} else {
-    // Worker Mode: Load Shared Session/Config
-    // In worker mode, we assume the Manager has already set up "active_cookie.txt"
-    $cookie = @file_get_contents("active_cookie.txt");
-    // Workers usually read task config, not account config directly, 
-    // but they might need email spam address if not in task.json.
-    // For now, let's assume email is passed or read from a shared 'active_account.json' if needed.
-    // To be safe, let's just use what's in task.json or fallback.
-    $emPemesanGlobal = "botolbarokah@gmail.com"; // Default fallback
-}
+    // 2. MASTER MENU LOOP
+    while(true) {
+        echo "\n{$Ungu}=== MENU UTAMA ==={$Putih}\n";
+        echo "1. Add New Tab\n";
+        echo "2. Logout\n";
+        echo "Pilih Menu: ";
+        $pilihMenu = trim(fgets(STDIN));
 
-echo "{$Kuning}informasi:$Putih Anda saat ini login sebagai: {$Hijau}" . ($username ?? 'Worker') . "{$Putih}\n";
+        if ($pilihMenu == 1) {
+            // Add New Tab
+            echo "\n";
+            $nextTask = 1; // Auto-increment or ask? Client example says "nomor tab: 1"
+            // Find next available task ID just in case, or just ask user
+            echo "Nomor Tab: ";
+            $tabNum = trim(fgets(STDIN));
+            echo "Jeda Spam (detik): ";
+            $delayInput = trim(fgets(STDIN));
+            echo "Email Spam: ";
+            $emailInput = trim(fgets(STDIN));
+            
+            echo "Launching CMD...\n";
 
+            // Spawn Logic with Args
+            $cmdArgs = "--task=$tabNum --tab=$tabNum --delay=$delayInput --email=$emailInput";
+            
+            if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
+                // WINDOWS
+                pclose(popen("start \"Worker Tab $tabNum\" cmd /k php gds.php $cmdArgs", "r"));
+            } else {
+                // LINUX / UBUNTU
+                // Try gnome-terminal
+                if (exec("which gnome-terminal")) {
+                     exec("gnome-terminal -- bash -c 'php gds.php $cmdArgs; exec bash'");
+                } elseif (exec("which xterm")) {
+                     exec("xterm -e 'php gds.php $cmdArgs; read'"); // read to keep window open
+                } else {
+                    // Fallback to manual if no GUI terminal found
+                    echo "{$Merah}Tidak dapat membuka terminal otomatis (gnome-terminal/xterm tidak ditemukan).{$Putih}\n";
+                    echo "Silakan jalankan manual: {$Hijau}php gds.php $cmdArgs{$Putih}\n";
+                }
+            }
+            // Loop back to menu
 
-
-//bagian untuk memastikan cookie & email tersedia
-// Legacy line removed: $cookie = @file_get_contents("lastcookie_{$tab}");
-// Ensure tab is set for display
-if (!isset($tab)) $tab = 1;
-echo "{$Kuning}informasi:$Putih Anda saat ini berada di Tab ke $tab\n";
-
-//bagian untuk menampilkan menu & managemen cookie
-//bagian untuk menampilkan menu & managemen cookie
-//bagian untuk menampilkan menu & managemen cookie
-if (!$isWorker) {
-    echo "\n{$Ungu}=== MENU UTAMA ==={$Putih}\n";
-    echo "1. Jalankan Bot (Single Tab)\n";
-    echo "2. Multi-Tab Manager\n";
-    echo "3. Konfigurasi Akun (Edit)\n";
-    echo "4. Logout (Ganti Akun)\n";
-
-    echo "pilih menu :: $Kuning";
-    $menu = trim(fgets(STDIN));
-} else {
-    // If worker, we skip menu and assume we want to run logic (or handled by worker block)
-    $menu = 0; 
-}
-
-if(!$isWorker && $menu == 1){
-    // Single Tab Mode using active session
-    $tab = 1; // Default ID
-    // Check if task_1.json exists, ask to reuse? (Optional, reuse logic from worker/multi-tab later?)
-    // For single tab, let's just fall through to the main logic below.
-    
-    // We need to ensure logic below doesn't loop forever or is compatible.
-    // The original script falls through to "bagian untuk menampilkan list stasiun"
-    
-}elseif($menu == 2){
-    // Multi-Tab Manager Logic
-    // Step 0: Ensure logged in (Already done)
-    
-    $useExisting = false;
-    if (file_exists("task_1.json")) {
-        echo "\n{$Hijau}Ditemukan konfigurasi tersimpan (task_1.json).{$Putih}\n";
-        echo "Gunakan konfigurasi yang ada? (y/n) :: {$Kuning}";
-        $ask = trim(fgets(STDIN));
-        if (strtolower($ask) == 'y') $useExisting = true;
-    }
-
-    if ($useExisting) {
-        $files = glob("task_*.json");
-        $maxTab = count($files);
-        echo "{$Putih}Ditemukan $maxTab file konfigurasi.\n";
-        echo "Berapa tab yang ingin dijalankan? (Max: $maxTab) :: {$Kuning}";
-        $tabCount = trim(fgets(STDIN));
-        
-        if (!is_numeric($tabCount) || $tabCount < 1) $tabCount = 1;
-        if ($tabCount > $maxTab) $tabCount = $maxTab;
-
-    } else {
-        echo "{$Putih}Masukkan Jumlah Tab yang ingin dijalankan: {$Kuning}";
-        $tabCount = trim(fgets(STDIN));
-
-        if (!is_numeric($tabCount) || $tabCount < 1) {
-            echo "{$Merah}Jumlah tab tidak valid!\n";
+        } elseif ($pilihMenu == 2) {
+            // Logout
+            echo "Logout...\n";
+            // Check if user wants to switch account or exit? Client says "Logout"
+            // Usually means back to Account Manager
+            unlink("active_cookie.txt");
+            // Recursive recall of script? Or just break outer loop? 
+            // Since we are in a script, 'exit' ends specific process. 
+            // To go back to Account Manager, we can wrap everything in a big loop or just exit and ask user to re-run.
+            // Client requirement: "2. Logout" -> Back to Account Select?
+            // Let's just exit for now, simpler.
+            echo "{$Hijau}Berhasil Logout. Silakan jalankan script lagi.{$Putih}\n";
             exit;
         }
     }
-
-    // Step 1: Immediate Spawning Loop
-    echo "\n{$Hijau}Memulai $tabCount Tab secara paralel...{$Putih}\n";
-    for ($i = 1; $i <= $tabCount; $i++) {
-        $isWsl = false;
-        if (strpos(php_uname(), 'Microsoft') !== false || strpos(php_uname(), 'WSL') !== false) {
-             $isWsl = true;
-        }
-
-        if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN' || $isWsl) {
-            // Windows: Open new CMD window
-            // If WSL, we need to prefix with cmd.exe /c start ...
-            if ($isWsl) {
-                 // Use cmd.exe to launch a new window that runs the PHP command inside WSL
-                 // "start cmd /k wsl php ..."
-                 $wslCmd = "cmd.exe /c start \"Worker Tab $i\" cmd /k \"wsl php gds.php --task=$i --tab=$i\"";
-                 pclose(popen($wslCmd, "r"));
-                 echo "Launched Window (WSL): Tab $i\n";
-            } else {
-                 pclose(popen("start \"Worker Tab $i\" cmd /k php gds.php --task=$i --tab=$i", "r"));
-                 echo "Launched Window: Tab $i\n";
-            }
-        } else {
-            // Linux/Mac: Cannot spawn "pop-up" windows easily from PHP CLI without GUI env.
-            // Instruct user to open tabs manually to simulate Windows behavior.
-            echo "{$Kuning}[Linux Code] Tab $i:{$Putih} Silakan buka terminal baru dan jalankan: {$Hijau}php gds.php --task=$i --tab=$i{$Putih}\n";
-        }
-    }
-    echo "\n{$Hijau}Mode Manager selesai. Silakan jalankan perintah di atas pada terminal terpisah untuk simulasi multi-tab.{$Putih}\n";
-    exit;
-
-    echo "\n{$Hijau}Mode Manager selesai. Silakan jalankan perintah di atas pada terminal terpisah untuk simulasi multi-tab.{$Putih}\n";
-    exit;
-
-} elseif(!$isWorker && $menu == 3){
-    // Konfigurasi Akun (Edit)
-    echo "\n{$Ungu}=== EDIT AKUN ==={$Putih}\n";
-    echo "Username saat ini: $username\n";
-    echo "1. Ganti Password\n";
-    echo "2. Ganti Email Spam\n";
-    echo "3. Ganti ChatID Telegram\n";
-    echo "4. Kembali\n";
-    echo "Pilihan: ";
-    $edit = trim(fgets(STDIN));
-    
-    if($edit == 1) {
-        $accounts[$currentIdx]['password'] = readline("Password Baru: ");
-    } elseif($edit == 2) {
-        $accounts[$currentIdx]['email'] = readline("Email Spam Baru: ");
-    } elseif($edit == 3) {
-        $accounts[$currentIdx]['chatId'] = readline("ChatID Baru: ");
-    }
-    
-    saveAccounts($accounts);
-    echo "{$Hijau}Data berhasil diupdate! Silakan restart bot jika ingin efek langsung login ulang.{$Putih}\n";
-    exit;
-
-} elseif(!$isWorker && $menu == 4){
-    // Logout
-    echo "Logout dari akun $username...\n";
-    // Optional: Only clear session file locally if needed, or keep it remembered.
-    // Ideally just loop back to start, but script structure makes exit easier.
-    unlink("active_cookie.txt"); // Clear shared cookie
-    echo "{$Hijau}Berhasil Logout. Silakan jalankan script lagi untuk ganti akun.{$Putih}\n";
-    exit;
+} else {
+    // --- WORKER MODE SETUP ---
+    // Load Shared Session
+    $cookie = @file_get_contents("active_cookie.txt");
+    $emPemesanGlobal = $workerEmail; // Use passed email argument
+    // Delay will be used in the spam loop
 }
 
 
@@ -290,71 +200,12 @@ if(!$isWorker && $menu == 1){
 
 
 // Worker Mode Bypass Logic
+// Worker Mode Bypass Logic
 if ($isWorker) {
-    if (file_exists("task_{$taskId}.json")) {
-        $taskConfig = json_decode(file_get_contents("task_{$taskId}.json"), true);
-        
-        // Ask to reuse IF config exists
-        $trName = $taskConfig['train']['TRANSPORTER_NAME'] ?? 'Unknown';
-        echo "\n{$Ungu}=== WORKER TAB $taskId ==={$Putih}\n";
-        echo "Ditemukan Config Tersimpan: $trName\n";
-        echo "Gunakan Config ini? (y/n) :: {$Kuning}";
-        $ask = trim(fgets(STDIN));
-        
-        if (strtolower($ask) !== 'y') {
-            goto manual_config; // Fallback to manual
-        }
-
-        $selectedTrain = $taskConfig['train'];
-        $passengers = $taskConfig['passengers'];
-        $passengers = $taskConfig['passengers'];
-        $delay = $taskConfig['delay'];
-
-        // Legacy Support: If delay > 60, assume it was in ms and convert to seconds
-        if ($delay > 60) {
-            $delay = $delay / 1000;
-        }
-
-        $jmDewasa = $taskConfig['dewasa'];
-        $jmAnak = $taskConfig['anak'];
-        
-        // Map JSON back to variables expected by spam loop
-        $json = $selectedTrain;
-        
-        // Passenger Files Generation (Worker specific)
-        $dwasa_str = "";
-        foreach($passengers['adult'] as $idx => $p) {
-            $dwasa_str .= "dataPassenger[adult][$idx][name]={$p['name']}&dataPassenger[adult][$idx][identity]={$p['identity']}&dataPassenger[adult][$idx][saveMember]=0&dataPassenger[adult][$idx][idType]=KTP&";
-        }
-        $anakk_str = "";
-        if(isset($passengers['infant'])) {
-           foreach($passengers['infant'] as $idx => $p) {
-                $anakk_str .= "dataPassenger[infant][$idx][name]={$p['name']}&dataPassenger[infant][$idx][identity]={$p['identity']}&dataPassenger[infant][$idx][saveMember]=0&dataPassenger[infant][$idx][idType]=KTP&";
-           }
-        }
-        
-        $dwasa = $dwasa_str;
-        $anakk = $anakk_str;
-        
-        // Ensure Session
-        // Ensure Session
-        // Worker reads shared session file
-        $cookie = @file_get_contents("active_cookie.txt"); 
-        
-        // Backup logic in case active_cookie is missing but we have accounts
-        if (!$cookie) {
-             // Try to find any cookie file
-             $cookies = glob("cookie_*");
-             if (!empty($cookies)) {
-                 $cookie = file_get_contents($cookies[0]);
-             }
-        }
-        
-        // Jump to Spam Loop
-        goto start_spam;
-    } else {
-        goto manual_config;
-    }
+    echo "nomor :$tab\n";
+    echo "email :$workerEmail\n";
+    echo "\n";
+    goto manual_config;
 }
 
 manual_config:
@@ -391,9 +242,14 @@ echo "{$Putih}Jumlah Dewasa         ::$Kuning ";
 $jmDewasa = trim(fgets(STDIN));
 echo "{$Putih}Jumlah Anak           :: $Kuning";
 $jmAnak = trim(fgets(STDIN));
-echo "{$Putih}Jeda Spam (detik)       :: $Kuning";
-$delay = trim(fgets(STDIN));
-if(!$delay) $delay = 0;
+if (isset($workerDelay) && $workerDelay > 0) {
+    echo "{$Putih}Jeda Spam (detik)       :: $Kuning$workerDelay\n";
+    $delay = $workerDelay;
+} else {
+    echo "{$Putih}Jeda Spam (detik)       :: $Kuning";
+    $delay = trim(fgets(STDIN));
+    if(!$delay) $delay = 0;
+}
 echo "\n";
 
 $search = carikereta($stKeberangkatan,$stTujuan,$tgKeberangkatan,$jmDewasa,$jmAnak);
@@ -482,18 +338,7 @@ if($jmAnak > 0){
 }
 
 // SAVE CONFIG if running as worker manually
-if ($isWorker) {
-    if ($taskId == null) $taskId = $tab; // Default if not passed
-    $taskData = [
-        'train' => $json,
-        'passengers' => $passengers,
-        'delay' => $delay,
-        'dewasa' => $jmDewasa,
-        'anak' => $jmAnak
-    ];
-    file_put_contents("task_{$taskId}.json", json_encode($taskData));
-    echo "{$Hijau}Konfigurasi Tersimpan ke task_{$taskId}.json!{$Putih}\n";
-}
+// Config saving removed as per request to keep worker clean
 
 $dwasa = file_get_contents("{$tab}dewasa.txt");
 $anakk = @file_get_contents("{$tab}anak.txt") ?? ''; // Suppress error if file doesn't exist
@@ -668,8 +513,12 @@ function signin($username,$password, $retry = 0){
 
 	// If errNum is 0, it's a success regardless of USER_ID presence
 	if($errNum !== 0 && $userId == null){
+	if($errNum !== 0 && $userId == null){
 		echo "{$Putih}login error,log => ".$Merah.json_encode($parsedBody).$Putih.PHP_EOL;
+        // Debugging: Print raw body to see what happened
+        echo "Raw Body: " . substr($body, 0, 500) . "\n"; 
 		exit;
+	}
 	}
 	
 	if ($userId == null) $userId = "Authenticated (OTP)";
