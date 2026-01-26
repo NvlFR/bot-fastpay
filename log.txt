@@ -1,13 +1,13 @@
 HTTP/1.1 200 OK
 Server: nginx
-Date: Mon, 26 Jan 2026 05:19:43 GMT
+Date: Mon, 26 Jan 2026 15:42:13 GMT
 Content-Type: text/html; charset=UTF-8
 Transfer-Encoding: chunked
 Connection: keep-alive
-Set-Cookie: GDS=f9dc70e51c2f93e2ab393f62ad343087; path=/; secure; HttpOnly
 Expires: Thu, 19 Nov 1981 08:52:00 GMT
 Cache-Control: no-store, no-cache, must-revalidate
 Pragma: no-cache
+Set-Cookie: GDS=bf962a81c6b6a70920cf255f311a0efc; path=/; secure; HttpOnly
 X-Frame-Options: SAMEORIGIN
 Content-Security-Policy: frame-ancestors 'self';
 X-Content-Type-Options: nosniff
@@ -17,4 +17,4 @@ Content-Encoding: gzip
 
 
 
-{"errNum":333,"errStr":"This user is still active from another session","processtime":"0.027"}
+{"errNum":0,"errStr":"","message":"Your password will expired in 5 days, please renew your password","processtime":"0.039"}

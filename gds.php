@@ -13,54 +13,351 @@ $Putih = "\033[37m";
 //variable penting
 $jam = "[".date("H:i:s")."]";
 $host = "https://gds-id.sqiva.com";
-$tab = readline("ini tab ke berapa: ");
+$host = "https://gds-id.sqiva.com";
+
+// Argument Parsing for Worker Mode
+$options = getopt("", ["task:", "tab:"]);
+$isWorker = isset($options['task']);
+$workerTabId = $options['tab'] ?? 1;
+
+if ($isWorker) {
+    $tab = $workerTabId;
+    $taskId = $options['task'];
+    echo "Starting Worker Process [Task: $taskId, Tab: $tab]...\n";
+} else {
+    $tab = 1; // Default for Manager Mode if needed, but Manager handles multiple tabs
+}
 
 
 include "includer.php";
 
 
-if(!file_exists("login_{$tab}.json")){
-	echo "Login ke gds sqiva dahulu\n";
-	$username = readline("Username: ");
-	$password = readline("Password: ");
-	$simpan = Fungsi::pretty(["username" => $username,"password" => $password]);
-	file_put_contents("login_{$tab}.json",$simpan);
-    $chatId = trim(readline("chatId telegram: "));
-	file_put_contents("chatId_{$tab}",$chatId);
-    $em = readline("Masukan Email: ");
-	file_put_contents("EMAIL_{$tab}",$em);
-}else{
-	$username = Fungsi::parse(file_get_contents("login_{$tab}.json"))['username'];
-	$password = Fungsi::parse(file_get_contents("login_{$tab}.json"))['password'];
+// Account Management Logic
+$accountsFile = "accounts.json";
+
+function loadAccounts() {
+    global $accountsFile;
+    if (!file_exists($accountsFile)) return [];
+    return json_decode(file_get_contents($accountsFile), true) ?? [];
 }
+
+function saveAccounts($accounts) {
+    global $accountsFile;
+    file_put_contents($accountsFile, json_encode($accounts, JSON_PRETTY_PRINT));
+}
+
+// Worker Mode Bypass: Skip Account Menu
+if (!$isWorker) {
+    $accounts = loadAccounts();
+    
+    // Account Selection Menu
+    while (true) {
+        echo "\n{$Ungu}=== ACCOUNT MANAGER ==={$Putih}\n";
+        echo "Pilih Akun:\n";
+        foreach ($accounts as $idx => $acc) {
+            $num = $idx + 1;
+            echo "{$num}. {$acc['username']}\n";
+        }
+        $newIdx = count($accounts) + 1;
+        $resetIdx = count($accounts) + 2;
+        echo "{$newIdx}. Tambah Akun Baru\n";
+        echo "{$Merah}{$resetIdx}. Reset Semua Akun{$Putih}\n";
+        
+        echo "{$Putih}Pilihan :: {$Kuning}";
+        $pilih = trim(fgets(STDIN));
+        
+        if ($pilih == $resetIdx) {
+            echo "\n{$Merah}=== KONFIRMASI RESET ==={$Putih}\n";
+            echo "Apakah anda yakin ingin menghapus SEMUA akun? (y/n): ";
+            $confirm = trim(fgets(STDIN));
+            if (strtolower($confirm) == 'y') {
+                $accounts = [];
+                saveAccounts($accounts);
+                // Also clear cookies
+                array_map('unlink', glob("cookie_*")); 
+                echo "{$Hijau}Semua akun & sesi berhasil dihapus.{$Putih}\n";
+            }
+            continue;
+        } elseif ($pilih == $newIdx) {
+            // Add New Account
+            echo "\n{$Ungu}=== TAMBAH AKUN BARU ==={$Putih}\n";
+            $u = readline("Username (GDS): ");
+            $p = readline("Password (GDS): ");
+            
+            // Smart Logic: Reuse Email/ChatID if exists
+            if (!empty($accounts)) {
+                $lastAcc = end($accounts); // Use latest or first, user said "jarang ubah"
+                $e = $lastAcc['email'];
+                $c = $lastAcc['chatId'];
+                // Silent reuse
+            } else {
+                $e = readline("Email: ");
+                $c = readline("ChatID Telegram: ");
+            }
+            
+            $accounts[] = [
+                'username' => $u,
+                'password' => $p,
+                'email' => $e,
+                'chatId' => $c
+            ];
+            saveAccounts($accounts);
+            echo "{$Hijau}Akun berhasil ditambahkan!{$Putih}\n";
+            // Loop again to select
+        } elseif (isset($accounts[$pilih - 1])) {
+            // Select Account
+            $activeAccount = $accounts[$pilih - 1];
+            $currentIdx = $pilih - 1; // Save index for editing later
+            break;
+        } else {
+            echo "{$Merah}Pilihan tidak valid!{$Putih}\n";
+        }
+    }
+
+    // Set Active Credentials
+    $username = $activeAccount['username'];
+    $password = $activeAccount['password'];
+    $emPemesanGlobal = $activeAccount['email'];
+    $chatIdGlobal = $activeAccount['chatId'];
+    
+    // Config files are now account-specific
+    $cookieFile = "cookie_" . md5($username);
+    $activeCookieFile = "active_cookie.txt"; // Shared with workers
+
+    // Login / Session Check
+    $cookie = @file_get_contents($cookieFile);
+    $session = getBalance($cookie) ?? '';
+    
+    if ($session == null) {
+        echo "{$Kuning}Sesi kadaluarsa atau belum login. Mencoba login...{$Putih}\n";
+        $login = Fungsi::parse(signin($username, $password));
+        $cookie = $login['cookie'];
+        file_put_contents($cookieFile, $cookie);
+        // Also update shared cookie file
+        file_put_contents($activeCookieFile, $cookie);
+    } else {
+        echo "{$Hijau}Login berhasil menggunakan sesi tersimpan!{$Putih}\n";
+        // Ensure shared cookie is up to date
+        file_put_contents($activeCookieFile, $cookie);
+    }
+} else {
+    // Worker Mode: Load Shared Session/Config
+    // In worker mode, we assume the Manager has already set up "active_cookie.txt"
+    $cookie = @file_get_contents("active_cookie.txt");
+    // Workers usually read task config, not account config directly, 
+    // but they might need email spam address if not in task.json.
+    // For now, let's assume email is passed or read from a shared 'active_account.json' if needed.
+    // To be safe, let's just use what's in task.json or fallback.
+    $emPemesanGlobal = "botolbarokah@gmail.com"; // Default fallback
+}
+
+echo "{$Kuning}informasi:$Putih Anda saat ini login sebagai: {$Hijau}" . ($username ?? 'Worker') . "{$Putih}\n";
+
 
 
 //bagian untuk memastikan cookie & email tersedia
-$cookie = @file_get_contents("lastcookie_{$tab}");
+// Legacy line removed: $cookie = @file_get_contents("lastcookie_{$tab}");
+// Ensure tab is set for display
+if (!isset($tab)) $tab = 1;
 echo "{$Kuning}informasi:$Putih Anda saat ini berada di Tab ke $tab\n";
 
 //bagian untuk menampilkan menu & managemen cookie
-echo "1.Jalankan bot$Putih\n";
-echo "2.Log out\n";
+//bagian untuk menampilkan menu & managemen cookie
+//bagian untuk menampilkan menu & managemen cookie
+if (!$isWorker) {
+    echo "\n{$Ungu}=== MENU UTAMA ==={$Putih}\n";
+    echo "1. Jalankan Bot (Single Tab)\n";
+    echo "2. Multi-Tab Manager\n";
+    echo "3. Konfigurasi Akun (Edit)\n";
+    echo "4. Logout (Ganti Akun)\n";
 
-echo "pilih menu :: $Kuning";
-$menu = trim(fgets(STDIN));
-if($menu == 1){
-    $cookie = @file_get_contents("lastcookie_{$tab}");
-    $session = getBalance($cookie) ?? '';
-    if($session == null){
-        echo "tidak ada sesi tersimpan,mencoba login...\n";
-        $login = Fungsi::parse(signin($username,$password));
-	    $cookie = $login['cookie'];
-    }
+    echo "pilih menu :: $Kuning";
+    $menu = trim(fgets(STDIN));
+} else {
+    // If worker, we skip menu and assume we want to run logic (or handled by worker block)
+    $menu = 0; 
+}
+
+if(!$isWorker && $menu == 1){
+    // Single Tab Mode using active session
+    $tab = 1; // Default ID
+    // Check if task_1.json exists, ask to reuse? (Optional, reuse logic from worker/multi-tab later?)
+    // For single tab, let's just fall through to the main logic below.
+    
+    // We need to ensure logic below doesn't loop forever or is compatible.
+    // The original script falls through to "bagian untuk menampilkan list stasiun"
+    
 }elseif($menu == 2){
-    signout(file_get_contents("lastcookie_{$tab}"));
-	exit;
+    // Multi-Tab Manager Logic
+    // Step 0: Ensure logged in (Already done)
+    
+    $useExisting = false;
+    if (file_exists("task_1.json")) {
+        echo "\n{$Hijau}Ditemukan konfigurasi tersimpan (task_1.json).{$Putih}\n";
+        echo "Gunakan konfigurasi yang ada? (y/n) :: {$Kuning}";
+        $ask = trim(fgets(STDIN));
+        if (strtolower($ask) == 'y') $useExisting = true;
+    }
+
+    if ($useExisting) {
+        $files = glob("task_*.json");
+        $maxTab = count($files);
+        echo "{$Putih}Ditemukan $maxTab file konfigurasi.\n";
+        echo "Berapa tab yang ingin dijalankan? (Max: $maxTab) :: {$Kuning}";
+        $tabCount = trim(fgets(STDIN));
+        
+        if (!is_numeric($tabCount) || $tabCount < 1) $tabCount = 1;
+        if ($tabCount > $maxTab) $tabCount = $maxTab;
+
+    } else {
+        echo "{$Putih}Masukkan Jumlah Tab yang ingin dijalankan: {$Kuning}";
+        $tabCount = trim(fgets(STDIN));
+
+        if (!is_numeric($tabCount) || $tabCount < 1) {
+            echo "{$Merah}Jumlah tab tidak valid!\n";
+            exit;
+        }
+    }
+
+    // Step 1: Immediate Spawning Loop
+    echo "\n{$Hijau}Memulai $tabCount Tab secara paralel...{$Putih}\n";
+    for ($i = 1; $i <= $tabCount; $i++) {
+        $isWsl = false;
+        if (strpos(php_uname(), 'Microsoft') !== false || strpos(php_uname(), 'WSL') !== false) {
+             $isWsl = true;
+        }
+
+        if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN' || $isWsl) {
+            // Windows: Open new CMD window
+            // If WSL, we need to prefix with cmd.exe /c start ...
+            if ($isWsl) {
+                 // Use cmd.exe to launch a new window that runs the PHP command inside WSL
+                 // "start cmd /k wsl php ..."
+                 $wslCmd = "cmd.exe /c start \"Worker Tab $i\" cmd /k \"wsl php gds.php --task=$i --tab=$i\"";
+                 pclose(popen($wslCmd, "r"));
+                 echo "Launched Window (WSL): Tab $i\n";
+            } else {
+                 pclose(popen("start \"Worker Tab $i\" cmd /k php gds.php --task=$i --tab=$i", "r"));
+                 echo "Launched Window: Tab $i\n";
+            }
+        } else {
+            // Linux/Mac: Cannot spawn "pop-up" windows easily from PHP CLI without GUI env.
+            // Instruct user to open tabs manually to simulate Windows behavior.
+            echo "{$Kuning}[Linux Code] Tab $i:{$Putih} Silakan buka terminal baru dan jalankan: {$Hijau}php gds.php --task=$i --tab=$i{$Putih}\n";
+        }
+    }
+    echo "\n{$Hijau}Mode Manager selesai. Silakan jalankan perintah di atas pada terminal terpisah untuk simulasi multi-tab.{$Putih}\n";
+    exit;
+
+    echo "\n{$Hijau}Mode Manager selesai. Silakan jalankan perintah di atas pada terminal terpisah untuk simulasi multi-tab.{$Putih}\n";
+    exit;
+
+} elseif(!$isWorker && $menu == 3){
+    // Konfigurasi Akun (Edit)
+    echo "\n{$Ungu}=== EDIT AKUN ==={$Putih}\n";
+    echo "Username saat ini: $username\n";
+    echo "1. Ganti Password\n";
+    echo "2. Ganti Email Spam\n";
+    echo "3. Ganti ChatID Telegram\n";
+    echo "4. Kembali\n";
+    echo "Pilihan: ";
+    $edit = trim(fgets(STDIN));
+    
+    if($edit == 1) {
+        $accounts[$currentIdx]['password'] = readline("Password Baru: ");
+    } elseif($edit == 2) {
+        $accounts[$currentIdx]['email'] = readline("Email Spam Baru: ");
+    } elseif($edit == 3) {
+        $accounts[$currentIdx]['chatId'] = readline("ChatID Baru: ");
+    }
+    
+    saveAccounts($accounts);
+    echo "{$Hijau}Data berhasil diupdate! Silakan restart bot jika ingin efek langsung login ulang.{$Putih}\n";
+    exit;
+
+} elseif(!$isWorker && $menu == 4){
+    // Logout
+    echo "Logout dari akun $username...\n";
+    // Optional: Only clear session file locally if needed, or keep it remembered.
+    // Ideally just loop back to start, but script structure makes exit easier.
+    unlink("active_cookie.txt"); // Clear shared cookie
+    echo "{$Hijau}Berhasil Logout. Silakan jalankan script lagi untuk ganti akun.{$Putih}\n";
+    exit;
 }
 
 
 
 
+
+// Worker Mode Bypass Logic
+if ($isWorker) {
+    if (file_exists("task_{$taskId}.json")) {
+        $taskConfig = json_decode(file_get_contents("task_{$taskId}.json"), true);
+        
+        // Ask to reuse IF config exists
+        $trName = $taskConfig['train']['TRANSPORTER_NAME'] ?? 'Unknown';
+        echo "\n{$Ungu}=== WORKER TAB $taskId ==={$Putih}\n";
+        echo "Ditemukan Config Tersimpan: $trName\n";
+        echo "Gunakan Config ini? (y/n) :: {$Kuning}";
+        $ask = trim(fgets(STDIN));
+        
+        if (strtolower($ask) !== 'y') {
+            goto manual_config; // Fallback to manual
+        }
+
+        $selectedTrain = $taskConfig['train'];
+        $passengers = $taskConfig['passengers'];
+        $passengers = $taskConfig['passengers'];
+        $delay = $taskConfig['delay'];
+
+        // Legacy Support: If delay > 60, assume it was in ms and convert to seconds
+        if ($delay > 60) {
+            $delay = $delay / 1000;
+        }
+
+        $jmDewasa = $taskConfig['dewasa'];
+        $jmAnak = $taskConfig['anak'];
+        
+        // Map JSON back to variables expected by spam loop
+        $json = $selectedTrain;
+        
+        // Passenger Files Generation (Worker specific)
+        $dwasa_str = "";
+        foreach($passengers['adult'] as $idx => $p) {
+            $dwasa_str .= "dataPassenger[adult][$idx][name]={$p['name']}&dataPassenger[adult][$idx][identity]={$p['identity']}&dataPassenger[adult][$idx][saveMember]=0&dataPassenger[adult][$idx][idType]=KTP&";
+        }
+        $anakk_str = "";
+        if(isset($passengers['infant'])) {
+           foreach($passengers['infant'] as $idx => $p) {
+                $anakk_str .= "dataPassenger[infant][$idx][name]={$p['name']}&dataPassenger[infant][$idx][identity]={$p['identity']}&dataPassenger[infant][$idx][saveMember]=0&dataPassenger[infant][$idx][idType]=KTP&";
+           }
+        }
+        
+        $dwasa = $dwasa_str;
+        $anakk = $anakk_str;
+        
+        // Ensure Session
+        // Ensure Session
+        // Worker reads shared session file
+        $cookie = @file_get_contents("active_cookie.txt"); 
+        
+        // Backup logic in case active_cookie is missing but we have accounts
+        if (!$cookie) {
+             // Try to find any cookie file
+             $cookies = glob("cookie_*");
+             if (!empty($cookies)) {
+                 $cookie = file_get_contents($cookies[0]);
+             }
+        }
+        
+        // Jump to Spam Loop
+        goto start_spam;
+    } else {
+        goto manual_config;
+    }
+}
+
+manual_config:
 
 //bagian untuk menampilkan list stasiun
 $stas = file_get_contents("https://pastebin.com/raw/Fu0Dd5PF");
@@ -94,7 +391,7 @@ echo "{$Putih}Jumlah Dewasa         ::$Kuning ";
 $jmDewasa = trim(fgets(STDIN));
 echo "{$Putih}Jumlah Anak           :: $Kuning";
 $jmAnak = trim(fgets(STDIN));
-echo "{$Putih}Jeda Spam (ms)        :: $Kuning";
+echo "{$Putih}Jeda Spam (detik)       :: $Kuning";
 $delay = trim(fgets(STDIN));
 if(!$delay) $delay = 0;
 echo "\n";
@@ -145,20 +442,27 @@ $CLASS_ID = $json['CLASS_ID'];$ORG_ID = $json['ORG_ID'];$DES_ID = $json['DES_ID'
 $nmbasic = Fungsi::nama();
 $nmPemesan = $nmbasic;
 $hpPemesan = "081".rand(100000000,999999999);
-$emPemesan = file_get_contents("EMAIL_{$tab}");
+$nmbasic = Fungsi::nama();
+$nmPemesan = $nmbasic;
+$hpPemesan = "081".rand(100000000,999999999);
+// $emPemesan = file_get_contents("EMAIL_{$tab}"); // Legacy
+$emPemesan = $emPemesanGlobal ?? "botolbarokah@gmail.com"; // Use account's email
 
 echo "{$Putih}Nama Pemesan        :: $Kuning".$nmPemesan.PHP_EOL;
 echo "{$Putih}Phone Pemesan       :: $Kuning".$hpPemesan.PHP_EOL;
 echo "{$Putih}Email Pemesan       :: $Kuning".$emPemesan.PHP_EOL;
 echo "\n";
 
+$passengers = [];
 for($dws = 0; $dws < $jmDewasa; $dws++){
 	echo "{$Putih}Nama Penumpang $dws    ::$Kuning ";
 	$nmPenumpangd = trim(fgets(STDIN));
 	echo "{$Putih}NIK Penumpang $dws     ::$Kuning ";
 	$nikPenumpangd = trim(fgets(STDIN));
 	echo "\n";
-	$op=fopen("{$tab}dewasa.txt","a+");
+    $passengers['adult'][] = ['name' => $nmPenumpangd, 'identity' => $nikPenumpangd]; // Save for JSON
+
+	$op=fopen("{$tab}dewasa.txt","w"); // Use w to overwrite
     fputs($op,"dataPassenger[adult][$dws][name]=$nmPenumpangd&dataPassenger[adult][$dws][identity]=$nikPenumpangd&dataPassenger[adult][$dws][saveMember]=0&dataPassenger[adult][$dws][idType]=KTP&");
     fclose($op);
 }
@@ -169,17 +473,34 @@ if($jmAnak > 0){
 		echo "{$Putih}NIK Anak $dws          ::$Kuning ";
 		$nikPenumpanga = trim(fgets(STDIN));
 		echo "\n";
-		$op=fopen("{$tab}anak.txt","a+");
+        $passengers['infant'][] = ['name' => $nmPenumpanga, 'identity' => $nikPenumpanga]; // Save for JSON
+
+		$op=fopen("{$tab}anak.txt","w"); // Use w to overwrite
     	fputs($op,"dataPassenger[infant][$ank][name]=$nmPenumpanga&dataPassenger[infant][$ank][identity]=$nikPenumpanga&dataPassenger[infant][$ank][saveMember]=0&dataPassenger[infant][$ank][idType]=KTP&");
     	fclose($op);
 	}
 }
 
+// SAVE CONFIG if running as worker manually
+if ($isWorker) {
+    if ($taskId == null) $taskId = $tab; // Default if not passed
+    $taskData = [
+        'train' => $json,
+        'passengers' => $passengers,
+        'delay' => $delay,
+        'dewasa' => $jmDewasa,
+        'anak' => $jmAnak
+    ];
+    file_put_contents("task_{$taskId}.json", json_encode($taskData));
+    echo "{$Hijau}Konfigurasi Tersimpan ke task_{$taskId}.json!{$Putih}\n";
+}
+
 $dwasa = file_get_contents("{$tab}dewasa.txt");
-$anakk = file_get_contents("{$tab}anak.txt") ?? '';
+$anakk = @file_get_contents("{$tab}anak.txt") ?? ''; // Suppress error if file doesn't exist
 
 
 
+start_spam:
 //startbot
 
 echo "{$Putih}[".date("H:i:s")."] info  : pemesan $Hijau$nmPemesan$Putih | $Hijau$hpPemesan$Putih\n\n";
@@ -192,20 +513,32 @@ for($spam = 1; $spam >= 1; $spam++){
 	    echo "$Putih\n[".date("H:i:s")."] info  : pemesan $Hijau$nmPemesan$Putih | $Hijau$hpPemesan$Putih\n\n";
     }
 
-    if($delay > 0) usleep($delay * 1000); // delay in microseconds
+    if($delay > 0) usleep((int)($delay * 1000000)); // delay in microseconds (converted from seconds)
 
     $payload = "dataSchedule[0][11]=true&dataSchedule[0][ORG]=$ORG&dataSchedule[0][DES]=$DES&dataSchedule[0][VENDOR]=$VENDOR&dataSchedule[0][TRANSPORTER_ID]=$TRANSPORTER_ID&dataSchedule[0][DEP_DATETIME]=$DEP_DATETIME&dataSchedule[0][ARV_DATETIME]=$ARV_DATETIME&dataSchedule[0][DEP_DATE]=$DEP_DATE&dataSchedule[0][ARV_DATE]=$ARV_DATE&dataSchedule[0][CLASS]=$CLASS&dataSchedule[0][TRANSPORTER_NO]=$TRANSPORTER_NO&dataSchedule[0][TRANSPORTER_NAME]=$TRANSPORTER_NAME&dataSchedule[0][SUBCLASS]=$SUBCLASS&dataSchedule[0][ADULT_FARE]=$ADULT_FARE&dataSchedule[0][ADULT_DISCOUNT]=$ADULT_DISCOUNT&dataSchedule[0][CHILD_FARE]=$CHILD_FARE&dataSchedule[0][CHILD_DISCOUNT]=$CHILD_DISCOUNT&dataSchedule[0][INFANT_FARE]=$INFANT_FARE&dataSchedule[0][INFANT_DISCOUNT]=$INFANT_DISCOUNT&dataSchedule[0][AVB]=$AVB&dataSchedule[0][EXCEED_BOOKING_TIME]=$EXCEED_BOOKING_TIME&dataSchedule[0][PROP_SCHEDULE_ID]=$PROP_SCHEDULE_ID&dataSchedule[0][CLASS_ID]=$CLASS_ID&dataSchedule[0][ORG_ID]=$ORG_ID&dataSchedule[0][DES_ID]=$DES_ID&dataSchedule[0][TRIP_ID]=$TRIP_ID&dataSchedule[0][TRIP_DATE]=$TRIP_DATE&dataSchedule[0][DEP_DATE_2]=$DEP_DATE_2&dataCaller[title]=Mr.&dataCaller[name]=$nmPemesan&dataCaller[phone]=$hpPemesan&dataCaller[email]=$emPemesan&dataCaller[saveMember]=0&$dwasa\n$anakk\ncaptchaResponse=6LeZfY0UAAAAAJx9ydrLBlRh-NjlWNxFntsWjPus";
 
     $payload = str_replace(PHP_EOL, null, $payload);
 
 	$order = Fungsi::curl2(headers(true,$cookie),"$host/transaction/booking-rail/insert-booking",false,customUrlEncode($payload));
-	$code = Fungsi::parse($order)['code'];
-	$available = Fungsi::parse($order)['errStr'];
+	$parsedOrder = Fungsi::parse($order);
+
+    // Debugging: Check if response is valid JSON or HTML error
+    if (!$parsedOrder) {
+        echo "{$Putih}[".date("H:i:s")."] status:$Merah Response Invalid/Null! Raw: ".substr($order, 0, 50)."...$Putih\n";
+        continue;
+    }
+
+	$code = isset($parsedOrder['code']) ? $parsedOrder['code'] : null;
+	$available = $parsedOrder['errStr'] ?? ''; // Fix potential null
 	if($available == 'No Seat Available'){
 		echo "{$Putih}[".date("H:i:s")."] status:$Merah Tidak ada kursi tersedia,mengulang spam$Putih\n";
-		Fungsi::timer($waktu);
+		sleep(1); // Default wait 1s if full
 		continue;
-	}elseif($available == 'Tidak dapat melakukan booking pada jadwal ini, karena anda terdeteksi melakukan booking dengan tidak normal.'){
+	}elseif(strpos($order, "Maximum booking per minute reached") !== false){
+        echo "{$Putih}[".date("H:i:s")."] status:$Kuning Rate Limit Server! Cooling down 10s...$Putih\n";
+        sleep(10);
+        continue;
+    }elseif($available == 'Tidak dapat melakukan booking pada jadwal ini, karena anda terdeteksi melakukan booking dengan tidak normal.'){
 		echo "{$Putih}[".date("H:i:s")."] status:$Kuning terdeteksi melakukan booking dengan tidak normal,Mengganti data ...$Putih\n";
 		$nmPemesan = Fungsi::nama();
 		$hpPemesan = "081".rand(100000000,999999999);
@@ -235,7 +568,8 @@ for($spam = 1; $spam >= 1; $spam++){
 		echo "{$Putih}NIK          : $Kuning$nik\n";
 
 		$pesan = "NOTIFIKASI BOT GDSID\n\nkode booking: $bookingcode\n\n\nPemesan: $nmPemesan\nEmail: $emPemesan\n\n\nKereta: $kr\nBerangkat: $br\nSampai: $pl\nHarga per tiket: $ADULT_FARE\n\n\ndari $asl ke $tju\n\n\npemumpang: $pem\nNIk: $nik\n\nExpired: $waktu_format";
-		sendMessageToTelegram(file_get_contents("chatId_{$tab}"),$pesan);
+		// sendMessageToTelegram(file_get_contents("chatId_{$tab}"),$pesan); // Legacy
+        sendMessageToTelegram($chatIdGlobal ?? '', $pesan); // Use account's chatId
 		break;
 	}else{
 		echo "{$Putih}[".date("H:i:s")."] Booking Code kosong (error) response => $Merah".$order.$Putih;
@@ -245,7 +579,19 @@ for($spam = 1; $spam >= 1; $spam++){
 
 //all function
 
-function headers($xml = 0,$cookie = 0){
+function getCsrfToken() {
+    global $host;
+    $response = Fungsi::curl(headers(false), "$host/login", false);
+    $head = base64_decode($response['head']);
+    $body = base64_decode($response['body']);
+    
+    $cookie = @Fungsi::explo("Set-Cookie: GDS=",";",$head);
+    $csrf = @Fungsi::explo('name="csrf-token" content="','"',$body);
+    
+    return ['cookie' => $cookie, 'token' => $csrf];
+}
+
+function headers($xml = 0,$cookie = 0,$csrf = 0){
 	if($cookie){
 		$headers[] = "Cookie: GDS=$cookie;";
 	}
@@ -256,27 +602,41 @@ function headers($xml = 0,$cookie = 0){
 	$headers[] = "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.6668.71 Safari/537.36";
 	$headers[] = "Connection: keep-alive";
 	$headers[] = "Content-Type: application/x-www-form-urlencoded; charset=UTF-8";
+    if($csrf){
+        $headers[] = "X-CSRF-Token: $csrf";
+    }
 
 	return $headers;
 }
-function signin($username,$password){
+function signin($username,$password, $retry = 0){
 	global $Putih,$Hijau,$Merah,$Kuning,$tab;
 	global $host;
 
-	$request = Fungsi::curl(headers(true),"$host/login/login",false,"username=$username&password=$password");
+    if ($retry > 3) {
+        echo "{$Merah}Gagal login setelah 3x percobaan. Silakan coba lagi nanti manual.{$Putih}\n";
+        exit;
+    }
+
+    // Get CSRF Token first
+    $csrfData = getCsrfToken();
+    $csrfToken = $csrfData['token'];
+    $initialCookie = $csrfData['cookie'];
+
+	$request = Fungsi::curl(headers(true,$initialCookie,$csrfToken),"$host/login/login",false,"username=$username&password=$password");
 	$head = base64_decode($request['head']);
 	$body = base64_decode($request['body']);
 	$parsedBody = Fungsi::parse($body);
 	
-	// Extract cookie from the first response
+	// Extract cookie from the response (update if changed)
 	$cookie = @Fungsi::explo("Set-Cookie: GDS=",";",$head);
+    if(!$cookie) $cookie = $initialCookie;
 	
 	if(isset($parsedBody['errNum']) && $parsedBody['errNum'] == 999) {
 		echo "{$Kuning}OTP Diperlukan! Cek email/HP anda.{$Putih}\n";
 		$otpCode = readline("Masukkan Kode OTP: ");
 		
 		// Use the cookie from the first response for the OTP request
-		$reqOtp = Fungsi::curl(headers(true, $cookie),"$host/login/check-otp",false,"username=$username&password=$password&otp=$otpCode");
+		$reqOtp = Fungsi::curl(headers(true, $cookie, $csrfToken),"$host/login/check-otp",false,"username=$username&password=$password&otp=$otpCode");
 		$head = base64_decode($reqOtp['head']);
 		$body = base64_decode($reqOtp['body']);
 		$parsedBody = Fungsi::parse($body);
@@ -286,14 +646,36 @@ function signin($username,$password){
 		if($newCookie) $cookie = $newCookie;
 	}
 
+	// Extract User ID if available, otherwise default if successful
 	$userId = @$parsedBody['result']['USER_ID'];
+	$errNum = $parsedBody['errNum'] ?? -1;
 	
-	if($userId == null){
+	// Handle Error 333: Active from another session
+    if ($errNum == 333) {
+        $stuckCookie = @Fungsi::explo("Set-Cookie: GDS=",";",$head);
+        // Use either the new cookie or the initial one (sometimes server needs initial csrf to logout)
+        $logoutCookie = $stuckCookie ? $stuckCookie : $initialCookie;
+        
+        echo "{$Kuning}Akun nyangkut (Sesi Aktif). Mencoba force logout...{$Putih}\n";
+        
+        // Pass CSRF token to signout
+        signout($logoutCookie, $csrfToken); 
+        
+        sleep(2);
+        echo "{$Hijau}Retry login... (" . ($retry+1) . "){$Putih}\n";
+        return signin($username, $password, $retry + 1); // Recursive Retry
+    }
+
+	// If errNum is 0, it's a success regardless of USER_ID presence
+	if($errNum !== 0 && $userId == null){
 		echo "{$Putih}login error,log => ".$Merah.json_encode($parsedBody).$Putih.PHP_EOL;
 		exit;
 	}
-	file_put_contents("lastcookie_{$tab}",$cookie);
+	
+	if ($userId == null) $userId = "Authenticated (OTP)";
 
+	// file_put_contents("lastcookie_{$tab}",$cookie); // Legacy
+    // Cookie is now managed by caller/shared file
 
 	echo "{$Putih}login sebagai:$Hijau $userId\n";
 	echo "{$Putih}login token  :$Hijau $cookie\n\n";
@@ -301,18 +683,73 @@ function signin($username,$password){
 	return Fungsi::pretty(["userId" => $userId, "cookie" => $cookie]);
 }
 
-function carikereta($ori,$dep,$tgl,$dewasa,$anak){
-	global $host,$cookie,$Putih,$Hijau,$Merah;
-;
-	$request = Fungsi::curl2(headers(true,$cookie),"$host/transaction/booking-rail/get-rails",false,"origin=$ori&destination=$dep&departureDate=".urlencode($tgl)."&returnDate=&returnStatus=0&adultQuantity=$dewasa&infantQuantity=$anak");
-	$transporterId = Fungsi::parse($request)['data'][0]['ID'];
+function carikereta($stKeberangkatan,$stTujuan,$tgKeberangkatan,$jmDewasa,$jmAnak){
+	global $host,$cookie,$Putih,$Merah,$Kuning,$Hijau;
+    
+    // Use array for safe encoding - MATCHING V1 PARAMS
+    $params = [
+        'origin' => $stKeberangkatan,
+        'destination' => $stTujuan,
+        'departureDate' => $tgKeberangkatan,
+        'returnDate' => '',
+        'returnStatus' => 0,
+        'adultQuantity' => $jmDewasa,
+        'infantQuantity' => $jmAnak
+    ];
+    $postData = http_build_query($params);
+
+	$request = Fungsi::curl2(headers(true,$cookie),"$host/transaction/booking-rail/get-rails",false, $postData);
+    
+    // Debugging API Response
+    $parsedData = Fungsi::parse($request);
+
+    // CRITICAL FIX: Distinguish between Valid Error (errNum=1) and Session Failure
+    if (!$parsedData) {
+        // Response is NOT JSON (e.g. HTML 500 error, Empty, or 302 Redirect)
+        echo "{$Putih}[API ERROR] Response Raw/Null (Non-JSON).{$Putih}\n";
+        echo "Raw: " . substr($request, 0, 100) . "...\n";
+        
+        // Only reset session if it looks like a severe Auth failure (redirect to login)
+        if (strpos($request, 'login') !== false || empty($request)) {
+             echo "{$Kuning}Sesi invalid (Redirect/Empty). Resetting...{$Putih}\n";
+             array_map('unlink', glob("cookie_*"));
+             unlink("active_cookie.txt");
+             echo "{$Hijau}Sesi direset. Restart bot.{$Putih}\n";
+             exit;
+        }
+        return null;
+    }
+
+    // Check for Logic Errors (e.g. Empty Params)
+    if (isset($parsedData['errNum']) && $parsedData['errNum'] != 0) {
+        echo "{$Merah}Gagal Cari Kereta: " . json_encode($parsedData['errStr']) . "{$Putih}\n";
+        // Do NOT delete session here, it's just a validation error!
+        file_put_contents("api_error_log.txt", $request);
+        return null;
+    }
+
+    if (!isset($parsedData['data']) || empty($parsedData['data'])) {
+        echo "{$Putih}Data Kereta Kosong/Habis.{$Putih}\n";
+        return null;
+    }
+
+	$transporterId = $parsedData['data'][0]['ID'];
 	if($transporterId == null){
 		file_put_contents('transporterid.log',$request);
 		echo "{$Merah}transporterId tidak ditemukan,script dihentikan untuk mencegah error,log tersimpan di tranporterid.log$Putih\n";
 		exit;
 	}
 
-	$request = Fungsi::curl2(headers(true,$cookie),"$host/transaction/booking-rail/get-schedule-from-rail",false,"origin=$ori&destination=$dep&departureDate=".urlencode($tgl)."&adultQuantity=$dewasa&infantQuantity=$anak&transporterId=$transporterId");
+    // Second Call: Get Schedule
+    $params2 = [
+        'origin' => $stKeberangkatan,
+        'destination' => $stTujuan,
+        'departureDate' => $tgKeberangkatan,
+        'adultQuantity' => $jmDewasa,
+        'infantQuantity' => $jmAnak,
+        'transporterId' => $transporterId
+    ];
+	$request = Fungsi::curl2(headers(true,$cookie),"$host/transaction/booking-rail/get-schedule-from-rail",false, http_build_query($params2));
 	$json = Fungsi::parse($request);
 	$errortest = $json['errStr'];
 	if($errortest != null){
@@ -351,9 +788,11 @@ function customUrlEncode($urlString) {
     return implode('&', $encodedPairs);
 }
 
-function signout($cookie){
+function signout($cookie, $csrf = null){
 	global $host;
-	Fungsi::curl(headers(null,$cookie),"$host/login/logout",null);
+    // Use headers(true) to send "X-Requested-With: XMLHttpRequest"
+    // Pass non-null data to force POST (e.g. "_method=POST" or just dummy data)
+	Fungsi::curl(headers(true,$cookie, $csrf),"$host/login/logout",false,"_method=POST");
 
 	echo "permintaan logout telah dikirim\n";
 }
@@ -362,7 +801,12 @@ function getBalance($cookie){
 	global $host;
 	$request = Fungsi::curl2(headers(null,$cookie),"$host/company/get-balance",false);
 	file_put_contents('getBalance.log',$request);
-	$balance = Fungsi::parse($request)['data'][0]['BALANCE'] ?? null;
+    
+    // Check if JSON
+    $json = Fungsi::parse($request);
+    if (!$json || !isset($json['data'][0]['BALANCE'])) return null;
+
+	$balance = $json['data'][0]['BALANCE'];
 	return $balance;
 }
 

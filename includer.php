@@ -59,10 +59,18 @@ class Fungsi{
         curl_setopt($ch, CURLOPT_HEADER, true);
  
         $response = curl_exec($ch);
+
+        if ($response === false) {
+             $error = curl_error($ch);
+             curl_close($ch);
+             return "CURL ERROR: " . $error;
+        }
+
         $header_size = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
         $header = substr($response, 0, $header_size);
         $body = substr($response, $header_size);
         curl_close($ch);
+
         if($head == true){
             return $header;
         }elseif($head == false){
