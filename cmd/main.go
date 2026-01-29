@@ -28,26 +28,32 @@ func main() {
 	
 	// Legacy context
 	flag.Int("tab", 0, "Legacy Tab ID") 
-	delay := flag.Int("delay", 0, "Legacy Delay") 
+	delay := flag.Int("delay", 0, "Legacy Delay")
+	
+	loadPath := flag.String("load", "", "Load worker config from JSON")
 
 	flag.Parse()
 
-	if *isWorker {
+	if *isWorker || *loadPath != "" {
 		// Run Worker Mode
-		cfg := flow.TaskConfig{
-			Origin: *org,
-			Destination: *des,
-			Date: *date,
-			AdultQuantity: *adult,
-			InfantQuantity: *infant,
-			TrainCode: *trainCode,
-			TrainClass: *trainClass,
-			TrainSubClass: *trainSubClass,
-			Email: *email,
-			WorkerName: *workerName,
-			Delay: *delay,
+		if *loadPath != "" {
+			ui.RunWorkerFromLoad(*loadPath)
+		} else {
+			cfg := flow.TaskConfig{
+				Origin: *org,
+				Destination: *des,
+				Date: *date,
+				AdultQuantity: *adult,
+				InfantQuantity: *infant,
+				TrainCode: *trainCode,
+				TrainClass: *trainClass,
+				TrainSubClass: *trainSubClass,
+				Email: *email,
+				WorkerName: *workerName,
+				Delay: *delay,
+			}
+			ui.RunWorker(cfg)
 		}
-		ui.RunWorker(cfg)
 	} else {
 		// Run Manager Mode
 		ui.RunManager()

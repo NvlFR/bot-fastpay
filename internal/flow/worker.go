@@ -273,87 +273,182 @@ func (w *Worker) Book() (string, error) {
 	return res, nil
 }
 
+// RunBookingLoop performs the Booking Spam (When ID is known)
 func (w *Worker) RunBookingLoop() {
 	utils.Eco(fmt.Sprintf("\nWorker %d started booking spam. Delay: %d seconds.\n", w.TaskID, w.Config.Delay), 10*time.Millisecond)
 	
 	for {
 		resp, err := w.Book()
-		
-		timestamp := time.Now().Format("15:04:05")
-		
-		if err != nil {
-			fmt.Printf("[%s] Booking Request Error: %v\n", timestamp, err)
-		} else {
-			// Parse Response
-			var parsed map[string]interface{}
-			if err := json.Unmarshal([]byte(resp), &parsed); err != nil {
-				fmt.Printf("[%s] Invalid JSON Resp: %s\n", timestamp, resp[:utils.Min(len(resp), 50)])
-			} else {
-				// Check Result
-				if code, ok := parsed["code"].(string); ok && code != "" {
-					// SUCCESS!
-					fmt.Printf("\n[%s] %sBOOKING SUCCESS! Code: %s%s\n", timestamp, utils.ColorGreen, code, utils.ColorReset)
-					
-					// Telegram Notification
-					utils.Eco("Sending Telegram Notification...", 0)
-					pnr := w.GetBookingCode(code)
-					
-					sched := w.SelectedSchedule
-					trainName := fmt.Sprintf("%v", sched["TRANSPORTER_NAME"])
-					trainClass := fmt.Sprintf("%v %v", sched["CLASS"], sched["SUBCLASS"])
-					dep := fmt.Sprintf("%v", sched["DEP_DATETIME"])
-					arr := fmt.Sprintf("%v", sched["ARV_DATETIME"])
-					fare := fmt.Sprintf("%v", sched["ADULT_FARE"])
-					
-					psgList := ""
-					nikList := ""
-					for _, p := range w.Passengers.Adults {
-						psgList += p.Name + ", "
-						nikList += p.Identity + ", "
-					}
-					
-					expTime := time.Now().Add(30 * time.Minute).Format("02 January pukul 15:04")
-					
-					msg := fmt.Sprintf("NOTIFIKASI BOT GDSID\n\nkode booking: %s\n\n\nPemesan: %s\nEmail: %s\n\n\nKereta: %s (%s)\nBerangkat: %s\nSampai: %s\nHarga per tiket: %s\n\n\ndari %s ke %s\n\n\npemumpang: %s\nNIk: %s\n\nExpired: %s",
-						pnr,
-						w.Passengers.CallerName,
-						w.Passengers.CallerEmail,
-						trainName, trainClass,
-						dep, arr, fare,
-						w.Config.Origin, w.Config.Destination,
-						strings.TrimSuffix(psgList, ", "),
-						strings.TrimSuffix(nikList, ", "),
-						expTime,
-					)
-					
-					w.SendTelegram(msg)
-					break // Stop loop
-				}
-
-				errStr, _ := parsed["errStr"].(string)
-				if errStr == "No Seat Available" {
-					fmt.Printf("[%s] %sFull Seat%s - Retrying...\n", timestamp, utils.ColorRed, utils.ColorReset)
-				} else if strings.Contains(resp, "Maximum booking per minute reached") {
-					fmt.Printf("[%s] %sRate Limit! Cooldown 10s...%s\n", timestamp, utils.ColorYellow, utils.ColorReset)
-					time.Sleep(10 * time.Second)
-				} else {
-					// Fallback: Print raw response to debug "Empty Error"
-					if errStr == "" {
-						fmt.Printf("[%s] Failed (Unknown): %s\n", timestamp, resp)
-					} else {
-						fmt.Printf("[%s] Failed: %s\n", timestamp, errStr)
-					}
-				}
+		w.HandleBookingResponse(resp, err)
+		if w.StopChan != nil {
+			select {
+			case <-w.StopChan:
+				return
+			default:
 			}
 		}
-
+		
 		// Delay
 		if w.Config.Delay > 0 {
 			time.Sleep(time.Duration(w.Config.Delay) * time.Second)
 		} else {
-			time.Sleep(1 * time.Second) // Min 1s safety
+			time.Sleep(1 * time.Second)
 		}
 	}
+}
+
+// RunSearchAndBookLoop performs Search -> Match -> Book (H-46 Mode)
+func (w *Worker) RunSearchAndBookLoop() {
+	utils.Eco(fmt.Sprintf("\nWorker %s STARTED H-46 SEARCH & BOOK LOOP\nTarget: %s (%s %s)\n", w.Config.WorkerName, w.Config.TrainCode, w.Config.TrainClass, w.Config.TrainSubClass), 0)
+
+	for {
+		// 1. Search
+		schedules, err := w.Search()
+		
+		var target map[string]interface{}
+		// 2. Match
+		if err == nil {
+			for _, s := range schedules {
+				sched := s.(map[string]interface{})
+				tName := fmt.Sprintf("%v", sched["TRANSPORTER_NAME"])
+				tNo := fmt.Sprintf("%v", sched["TRANSPORTER_NO"])
+				tClass := fmt.Sprintf("%v", sched["CLASS"])
+				tSub := fmt.Sprintf("%v", sched["SUBCLASS"])
+
+				// Loose Matching Logic
+				match := true
+				codeKey := w.Config.TrainCode
+				if codeKey != "" {
+					// Check if Number OR Name contains the key
+					if !strings.Contains(strings.ToUpper(tNo), strings.ToUpper(codeKey)) && !strings.Contains(strings.ToUpper(tName), strings.ToUpper(codeKey)) {
+						match = false
+					}
+				}
+				if w.Config.TrainClass != "" && !strings.Contains(strings.ToUpper(tClass), strings.ToUpper(w.Config.TrainClass)) {
+					match = false
+				}
+				if w.Config.TrainSubClass != "" && !strings.Contains(strings.ToUpper(tSub), strings.ToUpper(w.Config.TrainSubClass)) {
+					match = false
+				}
+
+				if match {
+					target = sched
+					break
+				}
+			}
+		} else {
+			// API Error (maybe maintenance or rate limit)
+			fmt.Printf("Search Error: %v\n", err)
+		}
+
+		// 3. Book
+		if target != nil {
+			// Found!
+			w.SelectedSchedule = target
+			
+			// Print Found Info
+			name := fmt.Sprintf("%v", target["TRANSPORTER_NAME"])
+			no := fmt.Sprintf("%v", target["TRANSPORTER_NO"])
+			cls := fmt.Sprintf("%v", target["CLASS"])
+			sub := fmt.Sprintf("%v", target["SUBCLASS"])
+			fmt.Printf("\n[%s] TARGET LOCKED: %s %s (%s %s)\n", time.Now().Format("15:04:05"), no, name, cls, sub)
+			
+			resp, err := w.Book()
+			
+			// Handle Response
+			success := w.HandleBookingResponse(resp, err)
+			if success {
+				break // DONE!
+			} else {
+				// Failed to book (Full seat? Error?)
+				// Verify if we should search again or retry booking same schedule?
+				// H-46: Usually if failed, maybe someone else got it.
+				// But maybe schedule is still valid?
+				// To be safe, let's CONTINUE SEARCHING (Loop) to refresh availability or find another train.
+				fmt.Println("Booking failed, retrying search...")
+			}
+		} else {
+			// Not found
+			fmt.Printf("\r[%s] Searching... (Scanned %d trains)   ", time.Now().Format("15:04:05"), len(schedules))
+		}
+
+		// Delay to avoid ban
+		if w.Config.Delay > 0 {
+			time.Sleep(time.Duration(w.Config.Delay) * time.Second)
+		} else {
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+}
+
+// HandleBookingResponse parses response and returns true if success
+func (w *Worker) HandleBookingResponse(resp string, err error) bool {
+	timestamp := time.Now().Format("15:04:05")
+	if err != nil {
+		fmt.Printf("[%s] Booking Request Error: %v\n", timestamp, err)
+		return false
+	}
+	
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(resp), &parsed); err != nil {
+		fmt.Printf("[%s] Invalid JSON Resp: %s\n", timestamp, resp[:utils.Min(len(resp), 50)])
+		return false
+	}
+	
+	if code, ok := parsed["code"].(string); ok && code != "" {
+		// SUCCESS!
+		fmt.Printf("\n[%s] %sBOOKING SUCCESS! Code: %s%s\n", timestamp, utils.ColorGreen, code, utils.ColorReset)
+		
+		// Telegram Notification
+		utils.Eco("Sending Telegram Notification...", 0)
+		pnr := w.GetBookingCode(code)
+		
+		sched := w.SelectedSchedule
+		trainName := fmt.Sprintf("%v", sched["TRANSPORTER_NAME"])
+		trainClass := fmt.Sprintf("%v %v", sched["CLASS"], sched["SUBCLASS"])
+		dep := fmt.Sprintf("%v", sched["DEP_DATETIME"])
+		arr := fmt.Sprintf("%v", sched["ARV_DATETIME"])
+		fare := fmt.Sprintf("%v", sched["ADULT_FARE"])
+		
+		psgList := ""
+		nikList := ""
+		for _, p := range w.Passengers.Adults {
+			psgList += p.Name + ", "
+			nikList += p.Identity + ", "
+		}
+		
+		expTime := time.Now().Add(30 * time.Minute).Format("02 January pukul 15:04")
+		
+		msg := fmt.Sprintf("NOTIFIKASI BOT GDSID\n\nkode booking: %s\n\n\nPemesan: %s\nEmail: %s\n\n\nKereta: %s (%s)\nBerangkat: %s\nSampai: %s\nHarga per tiket: %s\n\n\ndari %s ke %s\n\n\npemumpang: %s\nNIk: %s\n\nExpired: %s",
+			pnr,
+			w.Passengers.CallerName,
+			w.Passengers.CallerEmail,
+			trainName, trainClass,
+			dep, arr, fare,
+			w.Config.Origin, w.Config.Destination,
+			strings.TrimSuffix(psgList, ", "),
+			strings.TrimSuffix(nikList, ", "),
+			expTime,
+		)
+		
+		w.SendTelegram(msg)
+		return true
+	}
+
+	errStr, _ := parsed["errStr"].(string)
+	if errStr == "No Seat Available" {
+		fmt.Printf("[%s] %sFull Seat%s - Retrying...\n", timestamp, utils.ColorRed, utils.ColorReset)
+	} else if strings.Contains(resp, "Maximum booking per minute reached") {
+		fmt.Printf("[%s] %sRate Limit! Cooldown 10s...%s\n", timestamp, utils.ColorYellow, utils.ColorReset)
+		time.Sleep(10 * time.Second)
+	} else {
+		if errStr == "" {
+			fmt.Printf("[%s] Failed (Unknown): %s\n", timestamp, resp)
+		} else {
+			fmt.Printf("[%s] Failed: %s\n", timestamp, errStr)
+		}
+	}
+	return false
 }
 
 // GetBookingCode retrieves the official PNR

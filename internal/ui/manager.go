@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"text/tabwriter"
 
@@ -161,89 +162,15 @@ func RunManager() {
 			fmt.Printf("\n%stanggal (DD/MM/YYYY) :: %s", utils.ColorWhite, utils.ColorYellow)
 			scanner.Scan(); dateInput := strings.TrimSpace(scanner.Text())
 			
-			// Train Search & Filter Loop
-			var trainCode, trainClass, trainSubClass string
-			for {
-				fmt.Printf("\n%skode kereta (filter, enter for all) :: %s", utils.ColorWhite, utils.ColorYellow)
-				scanner.Scan(); filterCode := strings.TrimSpace(scanner.Text())
-				
-				// Perform Temp Search
-				cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
-				tempCfg := flow.TaskConfig{
-					Origin: origin, Destination: destination, Date: strings.ReplaceAll(dateInput, "-", "/"),
-					AdultQuantity: 1, InfantQuantity: 0, // Minimal for search
-				}
-				// Use active account or dummy
-				tempWorker := flow.NewWorker(99, *activeAccount, tempCfg)
-				tempWorker.SetCookie(string(cookieBytes))
-				
-				fmt.Println("\nSearching matching trains...")
-				schedules, err := tempWorker.Search()
-				
-				var matches []map[string]interface{}
-				
-				if err != nil {
-					fmt.Printf("Search Failed: %v\n", err)
-				} else {
-					// Display Matches Table
-					fmt.Println("\n=== HASIL PENCARIAN ===")
-					w := new(tabwriter.Writer)
-					w.Init(os.Stdout, 0, 8, 2, ' ', 0)
-					fmt.Fprintln(w, "No\tKereta\tKelas\tSub\tID")
-					fmt.Fprintln(w, "--\t------\t-----\t---\t--")
-					
-					for _, s := range schedules {
-						sched := s.(map[string]interface{})
-						name := fmt.Sprintf("%v", sched["TRANSPORTER_NAME"])
-						no := fmt.Sprintf("%v", sched["TRANSPORTER_NO"])
-						
-						// Filter
-						if filterCode == "" || strings.Contains(strings.ToUpper(name), strings.ToUpper(filterCode)) || strings.Contains(strings.ToUpper(no), strings.ToUpper(filterCode)) {
-							matches = append(matches, sched)
-							// ID usually is PROP_SCHEDULE_ID in the map for booking
-							idVal := sched["PROP_SCHEDULE_ID"]
-							if idVal == nil { idVal = sched["ID"] } // Fallback
-							fmt.Fprintf(w, "[%d]\t%s %s\t%s\t%s\t%v\n", len(matches)-1, no, name, sched["CLASS"], sched["SUBCLASS"], idVal)
-						}
-					}
-					w.Flush()
-				}
-				
-				if len(matches) == 0 {
-					fmt.Println("Tidak ada kereta yang cocok.")
-					fmt.Printf("Coba lagi atau input manual? (y/manual): ")
-					scanner.Scan(); retry := strings.TrimSpace(scanner.Text())
-					if retry == "manual" {
-						fmt.Printf("%skode kereta :: %s", utils.ColorWhite, utils.ColorYellow)
-						scanner.Scan(); trainCode = strings.TrimSpace(scanner.Text())
-						fmt.Printf("%skelas (EKO/EKS) :: %s", utils.ColorWhite, utils.ColorYellow)
-						scanner.Scan(); trainClass = strings.TrimSpace(scanner.Text())
-						fmt.Printf("%ssubkelas :: %s", utils.ColorWhite, utils.ColorYellow)
-						scanner.Scan(); trainSubClass = strings.TrimSpace(scanner.Text())
-						break
-					}
-					// If 'y' or anything else, retry loop
-					continue
-				} else {
-					fmt.Printf("\n%spilih index kereta :: %s", utils.ColorWhite, utils.ColorYellow)
-					scanner.Scan(); idxStr := strings.TrimSpace(scanner.Text())
-					idx, _ := strconv.Atoi(idxStr)
-					
-					if idx >= 0 && idx < len(matches) {
-						sel := matches[idx]
-						trainCode = fmt.Sprintf("%v", sel["TRANSPORTER_NO"])
-						trainClass = fmt.Sprintf("%v", sel["CLASS"])
-						trainSubClass = fmt.Sprintf("%v", sel["SUBCLASS"])
-					} else {
-						fmt.Println("Index invalid. Retry.")
-						continue
-					}
-					break // Done
-				}
-			}
-
-			fmt.Printf("\n%sberapa data pemesan :: %s", utils.ColorWhite, utils.ColorYellow)
-			scanner.Scan(); _ = strings.TrimSpace(scanner.Text())
+			// H-46 Manual Train Input (Blind)
+			fmt.Printf("\n%skode kereta (Transporter No, e.g. 81, 284) :: %s", utils.ColorWhite, utils.ColorYellow)
+			scanner.Scan(); trainCode := strings.TrimSpace(scanner.Text())
+			
+			fmt.Printf("%skelas (EKO/EKS/BIS)        :: %s", utils.ColorWhite, utils.ColorYellow)
+			scanner.Scan(); trainClass := strings.TrimSpace(scanner.Text())
+			
+			fmt.Printf("%ssubkelas (A/C/Q/H/...)     :: %s", utils.ColorWhite, utils.ColorYellow)
+			scanner.Scan(); trainSubClass := strings.TrimSpace(scanner.Text())
 
 			fmt.Println("\nlaunching for worker")
 			fmt.Println("\nsetelah worker launching, tab master ini akan kembali ke menu utama")
@@ -253,24 +180,49 @@ func RunManager() {
 		case "2":
 			// LIST WORKER
 			fmt.Println("\n=== LIST WORKER ===")
-			// Logic to list running workers (check logs or pid files?)
-			// For now, implementing placeholder or file-scan based listing.
 			files, _ := ioutil.ReadDir(".")
-			count := 0
+			var workers []string
 			for _, f := range files {
 				if strings.HasPrefix(f.Name(), "worker_") && strings.HasSuffix(f.Name(), ".json") {
-					name := strings.TrimSuffix(strings.TrimPrefix(f.Name(), "worker_"), ".json")
-					count++
-					fmt.Printf("%d. %s\n", count, name)
+					workers = append(workers, f.Name())
 				}
 			}
-			if count == 0 {
-				fmt.Println("No active workers found.")
-			}
 			
-			fmt.Println("99. Back to Menu")
-			scanner.Scan()
-			// Implement selection logic later to "View/Tail" log
+			if len(workers) == 0 {
+				fmt.Println("No saved workers.")
+			} else {
+				for i, f := range workers {
+					name := strings.TrimSuffix(strings.TrimPrefix(f, "worker_"), ".json")
+					fmt.Printf("%d. %s\n", i+1, name)
+				}
+				fmt.Printf("%d. Run ALL Workers\n", len(workers)+1)
+				fmt.Printf("99. Reset All (Delete All Workers)\n")
+				
+				fmt.Printf("   %sPilih :: %s", utils.ColorYellow, utils.ColorReset)
+				scanner.Scan(); ch := strings.TrimSpace(scanner.Text())
+				idx, _ := strconv.Atoi(ch)
+				
+				if idx == len(workers)+1 {
+					// RUN ALL
+					for _, f := range workers {
+						spawnLoader(f)
+						time.Sleep(500 * time.Millisecond)
+					}
+				} else if idx == 99 {
+					// RESET ALL
+					fmt.Printf("Are you sure? This will delete ALL saved workers! (y/n): ")
+					scanner.Scan(); confirm := strings.TrimSpace(scanner.Text())
+					if confirm == "y" {
+						for _, f := range workers {
+							os.Remove(f)
+							fmt.Printf("Deleted %s\n", f)
+						}
+						fmt.Println("All workers reset.")
+					}
+				} else if idx > 0 && idx <= len(workers) {
+					spawnLoader(workers[idx-1])
+				}
+			}
 			
 		case "3":
 			// Logout
@@ -279,6 +231,29 @@ func RunManager() {
 			os.Exit(0)
 		}
 	}
+}
+
+func spawnLoader(jsonFile string) {
+	// Get safe binary path
+	bin, err := os.Executable()
+	if err != nil {
+		bin = "./bot_app"
+		if runtime.GOOS == "windows" { bin = "bot_app.exe" }
+	}
+
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		fullCmd := fmt.Sprintf("start \"Worker %s\" cmd /k \"%s\" -load \"%s\"", jsonFile, bin, jsonFile)
+		cmd = exec.Command("cmd", "/C", fullCmd)
+	} else {
+		cmdStr := fmt.Sprintf("'%s' -load '%s'; exec bash", bin, jsonFile)
+		if _, err := exec.LookPath("gnome-terminal"); err == nil {
+			cmd = exec.Command("gnome-terminal", "--", "bash", "-c", cmdStr)
+		} else {
+			cmd = exec.Command("xterm", "-e", cmdStr)
+		}
+	}
+	cmd.Start()
 }
 
 func spawnWorkerV2(name, org, des, date, adult, infant, code, class, subclass, email string) {

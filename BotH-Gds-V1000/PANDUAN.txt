@@ -1,0 +1,44 @@
+=== PANDUAN PENGGUNAAN BOT H-KAI (GDS) V1.000 ===
+
+1. PERSIAPAN
+   - Pastikan file 'bot_app.exe' dan 'start.bat' ada di folder yang sama.
+   - Koneksi internet harus stabil (disarankan pakai VPS/RDP).
+
+2. CARA MENJALANKAN
+   - Double click file 'start.bat'.
+   - JANGAN close jendela utama (Manager). Ini pusat kontrolnya.
+
+3. LOGIN & AKUN
+   - Saat pertama buka, pilih menu "Tambah Akun Baru".
+   - Masukkan Username & Password GDS.
+   - Masukkan Chat ID Telegram (untuk notif tiket).
+     *Cara dapat Chat ID: Chat ke @userinfobot di Telegram.
+   - Kalau login sukses, sesi tersimpan. Besok tinggal pilih akun aja.
+
+4. CARA SETTING "WAR"
+   - Di Menu Utama, pilih "1. Add New Worker".
+   - Isi Data:
+     * Nama Worker: Bebas (misal: "War Argo").
+     * Stasiun: Pilih nomor index dari tabel.
+     * Kode Kereta (Filter):
+       - INPUT NOMOR (misal: "81" untuk Bengawan).
+       - Bot bakal cari kereta. Kalau muncul tabel, ketik nomor index-nya (biasanya 0).
+       - Cek kolom ID pastikan benar.
+   - Masukkan Email Sendiri (wajib valid).
+   - Bot akan membuka Jendela Baru (Worker Window).
+
+5. JENDELA WORKER (WAR ROOM)
+   - Di jendela baru yang muncul:
+     * Isi Nama & NIK Penumpang satu per satu.
+     * Masukkan Jam Booking (Target War, misal: 00:00:00).
+     * Timer akan berjalan mundur.
+   - SAAT JAM 00:00:00:
+     * Bot otomatis spam booking.
+     * Kalau dapat, notif masuk ke Telegram.
+
+6. SOLUSI ERROR
+   - "Full Seat": Wajar, bot akan coba terus.
+   - "Rate Limit": Bot otomatis stop 10 detik, lalu lanjut lagi.
+   - Jendela Worker ketutup? Buka lagi dari Manager.
+
+=== SELAMAT BERJUANG! ===

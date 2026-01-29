@@ -70,11 +70,38 @@ func RunWorker(cfg flow.TaskConfig) {
 	// 3. Timer Setup
 	fmt.Printf("masukan jam booking (e.g. 00:00:00): ")
 	scanner.Scan(); targetTimeStr := strings.TrimSpace(scanner.Text())
+
+	fmt.Printf("masukan jeda spam (detik, e.g. 0): ")
+	scanner.Scan(); delayStr := strings.TrimSpace(scanner.Text())
+	if delayVal, err := strconv.Atoi(delayStr); err == nil {
+		cfg.Delay = delayVal
+	} else {
+		cfg.Delay = 0
+	}
 	
+	fmt.Printf("add to list(y/n): ")
+	scanner.Scan(); saveList := strings.TrimSpace(scanner.Text())
+	if saveList == "y" {
+		state := struct{
+			Config flow.TaskConfig
+			Passengers flow.PassengerData
+			TargetTime string
+		}{
+			Config: cfg,
+			Passengers: passengers,
+			TargetTime: targetTimeStr,
+		}
+		
+		fName := fmt.Sprintf("worker_%s.json", cfg.WorkerName)
+		data, _ := json.MarshalIndent(state, "", "  ")
+		ioutil.WriteFile(fName, data, 0644)
+		fmt.Printf("Worker saved to %s\n", fName)
+	}
+
 	fmt.Printf("mau jalan di background?(y/n): ")
 	scanner.Scan(); bgMode := strings.TrimSpace(scanner.Text())
 	
-	// 4. Initialize Worker
+	// 5. Initialize Worker
 	// We need to load cookie
 	cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
 	cookieStr := string(cookieBytes)
@@ -83,71 +110,9 @@ func RunWorker(cfg flow.TaskConfig) {
 	worker.SetCookie(cookieStr)
 	worker.Passengers = passengers
 
-	// 5. Silent Search & Match
-	// We need to find the schedule that matches config
-	fmt.Println("\nPreparing target train...")
-	schedules, err := worker.Search()
-	if err != nil {
-		fmt.Printf("Search Failed: %v\n", err)
-		return
-	}
-	
-	var targetSchedule map[string]interface{}
-	
-	// Filter Logic
-	for _, s := range schedules {
-		sched := s.(map[string]interface{})
-		tName := fmt.Sprintf("%v", sched["TRANSPORTER_NAME"])
-		tNo := fmt.Sprintf("%v", sched["TRANSPORTER_NO"])
-		tClass := fmt.Sprintf("%v", sched["CLASS"])
-		tSub := fmt.Sprintf("%v", sched["SUBCLASS"])
-
-		// Loose matching: If config Code/Class strings are contained in the schedule info
-		match := true
-		if cfg.TrainCode != "" && !strings.Contains(strings.ToUpper(tNo), strings.ToUpper(cfg.TrainCode)) && !strings.Contains(strings.ToUpper(tName), strings.ToUpper(cfg.TrainCode)) {
-			// Also check if User input an INDEX?
-			match = false
-		}
-		if cfg.TrainClass != "" && !strings.Contains(strings.ToUpper(tClass), strings.ToUpper(cfg.TrainClass)) {
-			match = false
-		}
-		if cfg.TrainSubClass != "" && !strings.Contains(strings.ToUpper(tSub), strings.ToUpper(cfg.TrainSubClass)) {
-			match = false
-		}
-		
-		if match {
-			targetSchedule = sched
-			fmt.Printf("Target Lock: [%s] %s (%s %s)\n", tNo, tName, tClass, tSub)
-			break
-		}
-	}
-	
-	if targetSchedule == nil {
-		// Fallback: If no match found, maybe user gave index? Or just fail.
-		// Let's print list and ask user to confirm? 
-		// "War Mode" assumes precision. Let's just pick first if loose?
-		// Or if user input "81" as index.
-		idx, err := strconv.Atoi(cfg.TrainCode)
-		if err == nil && idx >= 0 && idx < len(schedules) {
-			targetSchedule = schedules[idx].(map[string]interface{})
-			fmt.Printf("Target Lock (Index %d): found\n", idx)
-		} else {
-			fmt.Printf("CRITICAL: Target Train Not Found matching Code='%s', Class='%s', Sub='%s'.\n", cfg.TrainCode, cfg.TrainClass, cfg.TrainSubClass)
-			fmt.Println("Showing available:")
-			for i, s := range schedules {
-				sched := s.(map[string]interface{})
-				fmt.Printf("[%d] %s (%s %s)\n", i, sched["TRANSPORTER_NAME"], sched["CLASS"], sched["SUBCLASS"])
-			}
-			return
-		}
-	}
-	
-	worker.SelectedSchedule = targetSchedule
-
 	// 6. Wait for Timer
 	if bgMode == "y" {
 		fmt.Println("Background mode not fully implemented yet in OS. Running here...")
-		// Placeholder for true backgrounding
 	}
 
 	if targetTimeStr != "" {
@@ -163,15 +128,7 @@ func RunWorker(cfg flow.TaskConfig) {
 			}
 			targetDate := time.Date(now.Year(), now.Month(), now.Day(), target.Hour(), target.Minute(), target.Second(), 0, now.Location())
 			
-			// If target is in past (e.g. 00:00 vs Now 14:00), assume tomorrow? 
-			// Or just assume user meant it passed and we run immediately?
-			// Usually War is for upcoming time.
-			// If target < now, maybe add 1 day?
-			// Let's stick to "wait until time". If passed, assume immediate.
-			
 			if now.After(targetDate) {
-				// Already passed today
-				// fmt.Println("Time passed. Starting...")
 				break
 			}
 			
@@ -182,9 +139,9 @@ func RunWorker(cfg flow.TaskConfig) {
 		fmt.Println("")
 	}
 
-	// 7. Start Spam
-	fmt.Printf("[%s] worker %s mulai spam\n", time.Now().Format("15:04:05"), cfg.WorkerName)
-	worker.RunBookingLoop()
+	// 7. Start Spam (H-46 Mode: Search & Book Loop)
+	fmt.Printf("[%s] worker %s START H-46 SPAM SEARCH\n", time.Now().Format("15:04:05"), cfg.WorkerName)
+	worker.RunSearchAndBookLoop()
 	
 	// Keep window open if loop breaks
 	// worker.RunBookingLoop contains infinite loop, so this is unreachable usually
@@ -199,6 +156,63 @@ type Station struct {
 	Name string `json:"station_name"`
 	Code string `json:"station_code"`
 	City string `json:"city"`
+}
+
+func RunWorkerFromLoad(path string) {
+	fmt.Printf("\n=== LOADING WORKER: %s ===\n", path)
+	
+	bytes, err := ioutil.ReadFile(path)
+	if err != nil {
+		fmt.Printf("Error loading file: %v\n", err)
+		return
+	}
+
+	var state struct{
+		Config flow.TaskConfig
+		Passengers flow.PassengerData
+		TargetTime string
+	}
+	
+	if err := json.Unmarshal(bytes, &state); err != nil {
+		fmt.Printf("Error parsing JSON: %v\n", err)
+		return
+	}
+	
+	// Display Info
+	cfg := state.Config
+	fmt.Printf("Worker: %s\n", cfg.WorkerName)
+	fmt.Printf("Route: %s -> %s (%s)\n", cfg.Origin, cfg.Destination, cfg.Date)
+	fmt.Printf("Target: %s (%s %s)\n", cfg.TrainCode, cfg.TrainClass, cfg.TrainSubClass)
+	fmt.Printf("Timer: %s\n", state.TargetTime)
+	
+	// Initialize
+	cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
+	acc := config.Account{Email: cfg.Email}
+	worker := flow.NewWorker(1, acc, cfg)
+	worker.SetCookie(string(cookieBytes))
+	worker.Passengers = state.Passengers
+
+	// Wait Timer
+	if state.TargetTime != "" {
+		fmt.Printf("Resuming timer for %s...\n", state.TargetTime)
+		for {
+			now := time.Now()
+			target, err := time.Parse("15:04:05", state.TargetTime)
+			if err != nil { break }
+			
+			targetDate := time.Date(now.Year(), now.Month(), now.Day(), target.Hour(), target.Minute(), target.Second(), 0, now.Location())
+			if now.After(targetDate) { break }
+			
+			timeLeft := targetDate.Sub(now)
+			fmt.Printf("\rCountdown: %v   ", timeLeft.Round(time.Second))
+			time.Sleep(500 * time.Millisecond)
+		}
+		fmt.Println("")
+	}
+
+	// Start Spam
+	fmt.Printf("[%s] worker %s resume spam\n", time.Now().Format("15:04:05"), cfg.WorkerName)
+	worker.RunSearchAndBookLoop()
 }
 
 func getStations() ([]Station, error) {

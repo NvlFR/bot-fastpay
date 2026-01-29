@@ -1,0 +1,28 @@
+{
+  "Config": {
+    "Origin": "PSE",
+    "Destination": "KYA",
+    "Date": "02/02/2026",
+    "AdultQuantity": 1,
+    "InfantQuantity": 0,
+    "Delay": 4,
+    "TrainCode": "284",
+    "TrainClass": "EKO",
+    "TrainSubClass": "C",
+    "Email": "botolbarokah@gmail.com",
+    "WorkerName": "testt"
+  },
+  "Passengers": {
+    "CallerName": "guntur",
+    "CallerPhone": "081404180466",
+    "CallerEmail": "botolberkah@gmail.com",
+    "Adults": [
+      {
+        "Name": "noada",
+        "Identity": "12312313"
+      }
+    ],
+    "Infants": null
+  },
+  "TargetTime": "00:17:00"
+}
