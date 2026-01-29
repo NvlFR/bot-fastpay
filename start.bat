@@ -1,6 +1,7 @@
 @echo off
-TITLE GDS BOT V3 LAUNCHER
-color A
-echo Memulai Bot GDS...
-php gds.php
+title Bot H-KAI Manager
+color 0f
+echo Starting Bot H-KAI...
+echo.
+bot_app.exe
 pause

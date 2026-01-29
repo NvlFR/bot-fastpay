@@ -1,54 +1,44 @@
-========================================================================
-                     PANDUAN PENGGUNAAN BOT GDS V2
-========================================================================
+=== PANDUAN PENGGUNAAN BOT H-KAI (GDS) V1.000 ===
 
-PERSYARATAN:
-1. Pastikan PHP sudah terinstall di komputer.
-2. Koneksi internet stabil.
+1. PERSIAPAN
+   - Pastikan file 'bot_app.exe' dan 'start.bat' ada di folder yang sama.
+   - Koneksi internet harus stabil (disarankan pakai VPS/RDP).
 
-CARA MENJALANKAN:
-- Windows: Double klik file "gdsSpam.bat" (atau buka CMD, ketik: php gds.php)
-- Linux/Mac: Buka terminal, ketik: php gds.php
+2. CARA MENJALANKAN
+   - Double click file 'start.bat'.
+   - JANGAN close jendela utama (Manager). Ini pusat kontrolnya.
 
-------------------------------------------------------------------------
-FITUR BARU & CARA PAKAI
-------------------------------------------------------------------------
+3. LOGIN & AKUN
+   - Saat pertama buka, pilih menu "Tambah Akun Baru".
+   - Masukkan Username & Password GDS.
+   - Masukkan Chat ID Telegram (untuk notif tiket).
+     *Cara dapat Chat ID: Chat ke @userinfobot di Telegram.
+   - Kalau login sukses, sesi tersimpan. Besok tinggal pilih akun aja.
 
-1. AKUN MANAGER (Multi-Account)
-   Saat pertama kali dibuka, bot akan meminta Anda memilih akun.
-   - Pilih "Tambah Akun Baru" untuk mendaftarkan akun GDS Anda.
-   - [PENTING] Untuk akun input pertama, Anda wajib mengisi Data Lengkap 
-     (Username, Password, Email Spam, ChatID Telegram).
-   - Untuk akun kedua dan seterusnya, Anda CUKUP input Username & Password.
-     (Email & ChatID akan otomatis menyamakan dengan akun pertama).
-   - Pilih menu "Reset Semua Akun" jika ingin menghapus semua data login.
+4. CARA SETTING "WAR"
+   - Di Menu Utama, pilih "1. Add New Worker".
+   - Isi Data:
+     * Nama Worker: Bebas (misal: "War Argo").
+     * Stasiun: Pilih nomor index dari tabel.
+     * Kode Kereta (Filter):
+       - INPUT NOMOR (misal: "81" untuk Bengawan).
+       - Bot bakal cari kereta. Kalau muncul tabel, ketik nomor index-nya (biasanya 0).
+       - Cek kolom ID pastikan benar.
+   - Masukkan Email Sendiri (wajib valid).
+   - Bot akan membuka Jendela Baru (Worker Window).
 
-2. MENU UTAMA
-   Setelah login berhasil, Anda akan masuk ke Menu Utama:
-   [1] Jalankan Bot (Single Tab)
-       - Menjalankan bot hanya 1 tab di jendela ini.
-   
-   [2] Multi-Tab Manager (PARALEL)
-       - Bot akan menanyakan jumlah tab yang ingin dibuka (misal: 3).
-       - Otomatis akan terbuka 3 Jendela CMD baru.
-       - Silakan setting rute/kereta berbeda di masing-masing jendela tersebut.
-       - Semua tab berjalan bersamaan (paralel) menggunakan akun yang sama.
+5. JENDELA WORKER (WAR ROOM)
+   - Di jendela baru yang muncul:
+     * Isi Nama & NIK Penumpang satu per satu.
+     * Masukkan Jam Booking (Target War, misal: 00:00:00).
+     * Timer akan berjalan mundur.
+   - SAAT JAM 00:00:00:
+     * Bot otomatis spam booking.
+     * Kalau dapat, notif masuk ke Telegram.
 
-   [3] Konfigurasi Akun
-       - Menu untuk mengubah Password akun GDS, Email Spam, atau ChatID Telegram 
-         pada akun yang sedang aktif.
+6. SOLUSI ERROR
+   - "Full Seat": Wajar, bot akan coba terus.
+   - "Rate Limit": Bot otomatis stop 10 detik, lalu lanjut lagi.
+   - Jendela Worker ketutup? Buka lagi dari Manager.
 
-   [4] Logout
-       - Keluar dari akun saat ini dan kembali ke menu pemilihan akun.
-
-------------------------------------------------------------------------
-TIPS PENGGUNAAN
-------------------------------------------------------------------------
-- Saat mengisi "Jeda Spam", gunakan angka dalam DETIK (misal: 1 atau 2).
-- Jika ada file "task_X.json", bot akan menawarkan untuk meload konfigurasi 
-  terakhir (agar tidak perlu ketik ulang data penumpang).
-- Pastikan tidak menutup jendela Utama (Manager) saat Multi-Tab berjalan.
-
-========================================================================
-Created by Developer - 2026
-========================================================================
+=== SELAMAT BERJUANG! ===
