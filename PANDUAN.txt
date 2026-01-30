@@ -1,4 +1,4 @@
-=== PANDUAN PENGGUNAAN BOT H-KAI (GDS) V2.100 (H-46 EDITION) ===
+=== PANDUAN PENGGUNAAN BOT H-KAI (GDS) V1013 (LOGIC FIX EDITION) ===
 
 1. PERSIAPAN
    - Pastikan file 'bot_app.exe' dan 'start.bat' ada di folder yang sama.

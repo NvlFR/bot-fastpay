@@ -29,7 +29,7 @@ func RunManager() {
 
 	// 1. Account Manager Loop
 	for {
-		utils.Eco(fmt.Sprintf("\n%s=== ACCOUNT MANAGER V2.100 ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
+		utils.Eco(fmt.Sprintf("\n%s=== ACCOUNT MANAGER V1013 (LOGIC FIX) ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
 		fmt.Println("Pilih Akun:")
 		fmt.Println("")
 
