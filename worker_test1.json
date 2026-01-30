@@ -1,0 +1,28 @@
+{
+  "Config": {
+    "Origin": "PSE",
+    "Destination": "CNP",
+    "Date": "20/02/2026",
+    "AdultQuantity": 1,
+    "InfantQuantity": 0,
+    "Delay": 3,
+    "TrainCode": "284",
+    "TrainClass": "eko",
+    "TrainSubClass": "cc",
+    "Email": "botolbarokah@gmail.com",
+    "WorkerName": "test1"
+  },
+  "Passengers": {
+    "CallerName": "agussalim",
+    "CallerPhone": "085958794607",
+    "CallerEmail": "botolbarokah@gmail.com",
+    "Adults": [
+      {
+        "Name": "adasdada",
+        "Identity": "1231231231"
+      }
+    ],
+    "Infants": null
+  },
+  "TargetTime": "22:26:10"
+}

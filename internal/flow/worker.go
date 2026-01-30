@@ -59,11 +59,11 @@ type Passenger struct {
 	Identity string // NIK etc
 }
 
-func NewWorker(id int, acc config.Account, cfg TaskConfig) *Worker {
+func NewWorker(taskID int, acc config.Account, cfg TaskConfig) *Worker {
 	return &Worker{
 		Client:   network.NewClient(),
 		Account:  acc,
-		TaskID:   id,
+		TaskID:   taskID,
 		Config:   cfg,
 		StopChan: make(chan bool),
 	}
@@ -128,14 +128,29 @@ func (w *Worker) Search() ([]interface{}, error) {
 
 	dataList, ok := parsed["data"].([]interface{})
 	if !ok || len(dataList) == 0 {
-		return nil, fmt.Errorf("no trains found (data empty)")
+		fmt.Printf("[DEBUG] API get-rails returned 0 trains. Origin: %s, Des: %s, Date: %s. \nJSON: %s\n", w.Config.Origin, w.Config.Destination, w.Config.Date, string(res[:utils.Min(len(res), 100)]))
+		return nil, nil 
 	}
 	
-	firstResult := dataList[0].(map[string]interface{})
-	transporterId, ok := firstResult["ID"].(string)
-	if !ok {
-		return nil, fmt.Errorf("transporter ID not found")
+	// --- PHASE 1: GET RAIL OPERATOR (Generic) ---
+	// Legacy logic: Just take the first one (usually KAI V2 ID:12)
+	// We do NOT filter by Train Code here because Train Code is not in get-rails.
+	
+	var transporterId string
+	if len(dataList) > 0 {
+		if item, ok := dataList[0].(map[string]interface{}); ok {
+			transporterId, _ = item["ID"].(string)
+		}
 	}
+
+	if transporterId == "" {
+		fmt.Printf("[DEBUG] No Valid Transporter ID found in get-rails.\n")
+		return nil, nil // API Error or Empty
+	}
+	
+	// fmt.Printf("[DEBUG] Phase 1 Success. Transporter ID: %s\n", transporterId)
+
+	// Transporter Found
 
 	endpoint2 := Host + "/transaction/booking-rail/get-schedule-from-rail"
 	data2 := url.Values{}
@@ -156,11 +171,20 @@ func (w *Worker) Search() ([]interface{}, error) {
 		return nil, err
 	}
 	
-	if schedule, ok := parsed2["schedule"].([]interface{}); ok {
-		return schedule, nil
+	if errStr, ok := parsed2["errStr"].(string); ok && errStr != "" {
+		// Log specific logic errors from API (e.g. Schedule Empty)
+		// fmt.Printf("[DEBUG] Phase 2 API Error: %s\n", errStr)
+		return nil, fmt.Errorf("%s", errStr)
 	}
 
-	return nil, fmt.Errorf("no schedule in response")
+	scheduleList, ok := parsed2["schedule"].([]interface{})
+	if !ok {
+		return nil, nil
+	}
+	
+	fmt.Printf("[DEBUG] Phase 2 Success. Received %d Schedules.\n", len(scheduleList))
+
+	return scheduleList, nil
 }
 
 // Book performs a single booking attempt
@@ -297,86 +321,123 @@ func (w *Worker) RunBookingLoop() {
 	}
 }
 
-// RunSearchAndBookLoop performs Search -> Match -> Book (H-46 Mode)
+// RunSearchAndBookLoop performs Search -> Match -> Book (SNIPER MODE)
 func (w *Worker) RunSearchAndBookLoop() {
-	utils.Eco(fmt.Sprintf("\nWorker %s STARTED H-46 SEARCH & BOOK LOOP\nTarget: %s (%s %s)\n", w.Config.WorkerName, w.Config.TrainCode, w.Config.TrainClass, w.Config.TrainSubClass), 0)
+	utils.Eco(fmt.Sprintf("\nWorker %s STARTED SNIPER MODE (H-46)\nTarget: %s (%s %s)\n", w.Config.WorkerName, w.Config.TrainCode, w.Config.TrainClass, w.Config.TrainSubClass), 0)
+
+	var target map[string]interface{}
+
+	// --- PHASE 1: SEARCH & LOCK ---
+	startTime := time.Now()
+	relaxFilters := false
 
 	for {
-		// 1. Search
-		schedules, err := w.Search()
+		// Check Stop Signal
+		if w.StopChan != nil {
+			select {
+			case <-w.StopChan:
+				return
+			default:
+			}
+		}
 		
-		var target map[string]interface{}
-		// 2. Match
-		if err == nil {
-			for _, s := range schedules {
-				sched := s.(map[string]interface{})
-				tName := fmt.Sprintf("%v", sched["TRANSPORTER_NAME"])
-				tNo := fmt.Sprintf("%v", sched["TRANSPORTER_NO"])
-				tClass := fmt.Sprintf("%v", sched["CLASS"])
-				tSub := fmt.Sprintf("%v", sched["SUBCLASS"])
-
-				// Loose Matching Logic
-				match := true
-				codeKey := w.Config.TrainCode
-				if codeKey != "" {
-					// Check if Number OR Name contains the key
-					if !strings.Contains(strings.ToUpper(tNo), strings.ToUpper(codeKey)) && !strings.Contains(strings.ToUpper(tName), strings.ToUpper(codeKey)) {
-						match = false
-					}
-				}
-				if w.Config.TrainClass != "" && !strings.Contains(strings.ToUpper(tClass), strings.ToUpper(w.Config.TrainClass)) {
-					match = false
-				}
-				if w.Config.TrainSubClass != "" && !strings.Contains(strings.ToUpper(tSub), strings.ToUpper(w.Config.TrainSubClass)) {
-					match = false
-				}
-
-				if match {
-					target = sched
-					break
-				}
-			}
-		} else {
-			// API Error (maybe maintenance or rate limit)
-			fmt.Printf("Search Error: %v\n", err)
+		// Fallback Timer Check (5 Minutes)
+		if !relaxFilters && time.Since(startTime) > 5*time.Minute {
+			relaxFilters = true
+			utils.Eco(fmt.Sprintf("\n[%s] %sTIMEOUT 5 MINS! Switching to ANY CLASS/SUBCLASS for Train %s%s\n", 
+				time.Now().Format("15:04:05"), utils.ColorYellow, w.Config.TrainCode, utils.ColorReset), 0)
 		}
 
-		// 3. Book
+		schedules, err := w.Search()
+		if err != nil {
+			// Print only if real error, not just empty
+			fmt.Printf("[%s] Search Error: %v\n", time.Now().Format("15:04:05"), err)
+		}
+
+		for _, s := range schedules {
+			sched := s.(map[string]interface{})
+			tName := fmt.Sprintf("%v", sched["TRANSPORTER_NAME"])
+			tNo := fmt.Sprintf("%v", sched["TRANSPORTER_NO"])
+			tClass := fmt.Sprintf("%v", sched["CLASS"])
+			tSub := fmt.Sprintf("%v", sched["SUBCLASS"])
+
+			// STRICT MATCHING LOGIC (Sniper)
+			match := true
+			
+			// 1. Train Code/No (ALWAYS REQUIRED)
+			if w.Config.TrainCode != "" {
+				// Must contain the code (e.g. "284" in "284" or "Serayu")
+				// Use strict equality for code if numeric, or contains for name
+				if tNo != w.Config.TrainCode && !strings.Contains(strings.ToUpper(tName), strings.ToUpper(w.Config.TrainCode)) {
+					match = false
+				}
+			}
+			
+			// 2. Class (Skipped if Relaxed)
+			if !relaxFilters && w.Config.TrainClass != "" && !strings.EqualFold(tClass, w.Config.TrainClass) {
+				match = false
+			}
+			// 3. SubClass (Skipped if Relaxed)
+			if !relaxFilters && w.Config.TrainSubClass != "" && !strings.EqualFold(tSub, w.Config.TrainSubClass) {
+				match = false
+			}
+
+			if match {
+				target = sched
+				utils.Eco(fmt.Sprintf("\n[%s] TARGET LOCKED: %s %s (%s %s)", time.Now().Format("15:04:05"), tNo, tName, tClass, tSub), 0)
+				break // Break inner loop
+			}
+		}
+
 		if target != nil {
-			// Found!
-			w.SelectedSchedule = target
-			
-			// Print Found Info
-			name := fmt.Sprintf("%v", target["TRANSPORTER_NAME"])
-			no := fmt.Sprintf("%v", target["TRANSPORTER_NO"])
-			cls := fmt.Sprintf("%v", target["CLASS"])
-			sub := fmt.Sprintf("%v", target["SUBCLASS"])
-			fmt.Printf("\n[%s] TARGET LOCKED: %s %s (%s %s)\n", time.Now().Format("15:04:05"), no, name, cls, sub)
-			
-			resp, err := w.Book()
-			
-			// Handle Response
-			success := w.HandleBookingResponse(resp, err)
-			if success {
-				break // DONE!
-			} else {
-				// Failed to book (Full seat? Error?)
-				// Verify if we should search again or retry booking same schedule?
-				// H-46: Usually if failed, maybe someone else got it.
-				// But maybe schedule is still valid?
-				// To be safe, let's CONTINUE SEARCHING (Loop) to refresh availability or find another train.
-				fmt.Println("Booking failed, retrying search...")
-			}
-		} else {
-			// Not found
-			fmt.Printf("\r[%s] Searching... (Scanned %d trains)   ", time.Now().Format("15:04:05"), len(schedules))
+			break // Break Search Loop -> Go to Spam Phase
 		}
 
-		// Delay to avoid ban
+		// Not found yet
+		if !relaxFilters {
+			fmt.Printf("[%s] Searching Target... (Scanned %d trains) (Timeout in %.0fs)\n", 
+				time.Now().Format("15:04:05"), len(schedules), (5*time.Minute - time.Since(startTime)).Seconds())
+		} else {
+			fmt.Printf("[%s] Searching (ANY CLASS)... (Scanned %d trains) - Retrying...\n", time.Now().Format("15:04:05"), len(schedules))
+		}
+		
+		time.Sleep(1 * time.Second)
+	}
+
+	// --- PHASE 2: SNIPER BOOKING (CHECKOUT HUNTER) ---
+	w.SelectedSchedule = target
+	utils.Eco(fmt.Sprintf("\n[%s] ENTERING BOOKING RAGE MODE...\n", time.Now().Format("15:04:05")), 0)
+
+	for {
+		// Check Stop Signal
+		if w.StopChan != nil {
+			select {
+			case <-w.StopChan:
+				return
+			default:
+			}
+		}
+
+		// Execute Booking
+		resp, err := w.Book()
+		
+		// Handle Response (Success / Rate Limit / Error)
+		success := w.HandleBookingResponse(resp, err)
+		
+		if success {
+			utils.Eco("\nMISSION ACCOMPLISHED. Worker Stopping.", 0)
+			return
+		}
+
+		// If Failed (Full Seat or Rate Limit), we loops again immediately (or with delay)
+		// Rate Limit sleep is handled inside HandleBookingResponse (120s)
+		
+		// User Configured Delay (Jeda Spam)
 		if w.Config.Delay > 0 {
 			time.Sleep(time.Duration(w.Config.Delay) * time.Second)
 		} else {
-			time.Sleep(500 * time.Millisecond)
+			// Minimal delay for stability vs Speed
+			time.Sleep(100 * time.Millisecond)
 		}
 	}
 }
@@ -441,6 +502,19 @@ func (w *Worker) HandleBookingResponse(resp string, err error) bool {
 	} else if strings.Contains(resp, "Maximum booking per minute reached") {
 		fmt.Printf("[%s] %sRate Limit! Cooldown 10s...%s\n", timestamp, utils.ColorYellow, utils.ColorReset)
 		time.Sleep(10 * time.Second)
+	} else if strings.Contains(errStr, "Reach Rate Limit") {
+		delay := 120 // Default according to user image/log
+		if strings.Contains(errStr, "waiting delay in") {
+			parts := strings.Split(errStr, "waiting delay in")
+			if len(parts) > 1 {
+				numStr := strings.TrimSuffix(strings.TrimSpace(parts[1]), "second")
+				if d, err := strconv.Atoi(numStr); err == nil {
+					delay = d
+				}
+			}
+		}
+		fmt.Printf("[%s] %sRATE LIMIT DETECTED! Sleeping for %d seconds...%s\n", timestamp, utils.ColorYellow, delay, utils.ColorReset)
+		time.Sleep(time.Duration(delay) * time.Second)
 	} else {
 		if errStr == "" {
 			fmt.Printf("[%s] Failed (Unknown): %s\n", timestamp, resp)

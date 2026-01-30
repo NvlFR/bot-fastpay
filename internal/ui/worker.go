@@ -18,6 +18,17 @@ import (
 func RunWorker(cfg flow.TaskConfig) {
 	fmt.Printf("\n=== TAB WORKER %s ===\n", cfg.WorkerName)
 	
+	// Check Date Validity
+	if t, err := time.Parse("02/01/2006", cfg.Date); err == nil {
+		now := time.Now()
+		// Compare checks if Date is strictly before Today (ignoring time)
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+		if t.Before(today) {
+			utils.Eco(fmt.Sprintf("\n%s[WARNING] TANGGAL %s SUDAH LEWAT!%s\n", utils.ColorRed, cfg.Date, utils.ColorReset), 0)
+			utils.Eco(fmt.Sprintf("%sJadwal kemungkinan besar KOSONG/TIDAK DITEMUKAN.%s\n\n", utils.ColorRed, utils.ColorReset), 0)
+		}
+	}
+	
 	// 1. Passenger Contact Info
 	passengers := flow.PassengerData{}
 	
@@ -28,15 +39,11 @@ func RunWorker(cfg flow.TaskConfig) {
 	fmt.Printf("nama pemesan :: %s\n", passengers.CallerName)
 	fmt.Printf("nomor hp     :: %s\n", passengers.CallerPhone)
 	
-	// Manual Email Input
-	fmt.Printf("email        :: %s", utils.ColorYellow)
-	scanner.Scan(); passengers.CallerEmail = strings.TrimSpace(scanner.Text())
-	fmt.Printf("%s\n", utils.ColorReset)
+	// Manual Email Input (Passed from Manager)
+	passengers.CallerEmail = cfg.Email
+	if passengers.CallerEmail == "" { passengers.CallerEmail = "botolbarokah@gmail.com" }
 	
-	if passengers.CallerEmail == "" { 
-		passengers.CallerEmail = cfg.Email 
-		if passengers.CallerEmail == "" { passengers.CallerEmail = "botolbarokah@gmail.com" }
-	}
+	fmt.Printf("email        :: %s%s%s\n", utils.ColorYellow, passengers.CallerEmail, utils.ColorReset)
 
 	fmt.Println("\n==========================================")
 	
@@ -95,7 +102,7 @@ func RunWorker(cfg flow.TaskConfig) {
 		fName := fmt.Sprintf("worker_%s.json", cfg.WorkerName)
 		data, _ := json.MarshalIndent(state, "", "  ")
 		ioutil.WriteFile(fName, data, 0644)
-		fmt.Printf("Worker saved to %s\n", fName)
+		fmt.Printf("saved to %s\n", cfg.WorkerName)
 	}
 
 	fmt.Printf("mau jalan di background?(y/n): ")
@@ -140,7 +147,7 @@ func RunWorker(cfg flow.TaskConfig) {
 	}
 
 	// 7. Start Spam (H-46 Mode: Search & Book Loop)
-	fmt.Printf("[%s] worker %s START H-46 SPAM SEARCH\n", time.Now().Format("15:04:05"), cfg.WorkerName)
+	fmt.Printf("[%s] worker %s START SPAM SEARCH\n", time.Now().Format("15:04:05"), cfg.WorkerName)
 	worker.RunSearchAndBookLoop()
 	
 	// Keep window open if loop breaks

@@ -29,7 +29,7 @@ func RunManager() {
 
 	// 1. Account Manager Loop
 	for {
-		utils.Eco(fmt.Sprintf("\n%s=== ACCOUNT MANAGER ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
+		utils.Eco(fmt.Sprintf("\n%s=== ACCOUNT MANAGER V2.100 ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
 		fmt.Println("Pilih Akun:")
 		fmt.Println("")
 
@@ -159,6 +159,11 @@ func RunManager() {
 			fmt.Printf("%sJumlah penumpang anak:: %s", utils.ColorWhite, utils.ColorYellow)
 			scanner.Scan(); infantQty := strings.TrimSpace(scanner.Text())
 
+			// Moved Email Input Here (as requested)
+			fmt.Printf("%sEmail Pemesan (Default: %s) :: %s", utils.ColorWhite, activeAccount.Email, utils.ColorYellow)
+			scanner.Scan(); inputEmail := strings.TrimSpace(scanner.Text())
+			if inputEmail == "" { inputEmail = activeAccount.Email }
+
 			fmt.Printf("\n%stanggal (DD/MM/YYYY) :: %s", utils.ColorWhite, utils.ColorYellow)
 			scanner.Scan(); dateInput := strings.TrimSpace(scanner.Text())
 			
@@ -175,7 +180,7 @@ func RunManager() {
 			fmt.Println("\nlaunching for worker")
 			fmt.Println("\nsetelah worker launching, tab master ini akan kembali ke menu utama")
 
-			spawnWorkerV2(workerName, origin, destination, dateInput, adultQty, infantQty, trainCode, trainClass, trainSubClass, activeAccount.Email)
+			spawnWorkerV2(workerName, origin, destination, dateInput, adultQty, infantQty, trainCode, trainClass, trainSubClass, inputEmail)
 
 		case "2":
 			// LIST WORKER
@@ -243,8 +248,7 @@ func spawnLoader(jsonFile string) {
 
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
-		fullCmd := fmt.Sprintf("start \"Worker %s\" cmd /k \"%s\" -load \"%s\"", jsonFile, bin, jsonFile)
-		cmd = exec.Command("cmd", "/C", fullCmd)
+		cmd = exec.Command("cmd", "/C", "start", "Worker "+jsonFile, "cmd", "/k", bin, "-load", jsonFile)
 	} else {
 		cmdStr := fmt.Sprintf("'%s' -load '%s'; exec bash", bin, jsonFile)
 		if _, err := exec.LookPath("gnome-terminal"); err == nil {
@@ -281,19 +285,10 @@ func spawnWorkerV2(name, org, des, date, adult, infant, code, class, subclass, e
 	var cmd *exec.Cmd
 
 	if runtime.GOOS == "windows" {
-		// Construct arg string with quoting
-		var sb strings.Builder
-		for _, a := range args {
-			if strings.Contains(a, " ") {
-				sb.WriteString(fmt.Sprintf("\"%s\" ", a))
-			} else {
-				sb.WriteString(fmt.Sprintf("%s ", a))
-			}
-		}
-		
-		// Windows: start "Title" cmd /k "path" args
-		fullCmd := fmt.Sprintf("start \"Worker %s\" cmd /k \"%s\" %s", name, bin, sb.String())
-		cmd = exec.Command("cmd", "/C", fullCmd)
+		// Use slice for args to let Go handle clean quoting
+		runArgs := []string{"/C", "start", "Worker " + name, "cmd", "/k", bin}
+		runArgs = append(runArgs, args...)
+		cmd = exec.Command("cmd", runArgs...)
 	} else {
 		// Linux: gnome-terminal or xterm
 		cmdStr := fmt.Sprintf("'%s' %s; exec bash", bin, strings.Join(args, " "))
