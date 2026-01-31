@@ -42,25 +42,22 @@ func RunManager() {
 		fmt.Printf("%d. Tambah Akun Baru\n", newIdx)
 		fmt.Printf("%d. Reset Semua Akun\n", resetIdx)
 
-		fmt.Printf("   %sPilihan :: %s", utils.ColorYellow, utils.ColorReset)
-		scanner.Scan()
-		choiceStr := strings.TrimSpace(scanner.Text())
-		choice, _ := strconv.Atoi(choiceStr)
+		// Validated Choice 1..resetIdx
+		choice := PromptIntRange(fmt.Sprintf("   %sPilihan :: %s", utils.ColorYellow, utils.ColorReset), 1, resetIdx)
 
 		if choice == resetIdx {
-			accounts = []config.Account{}
-			config.SaveAccounts(accountsFile, accounts)
-			// Also clear cookies
-			os.Remove("active_cookie.txt")
-			fmt.Println("Semua akun berhasil direset.")
+			// Confirmation
+			if PromptYN("Yakin ingin mereset SEMUA akun?") {
+				accounts = []config.Account{}
+				config.SaveAccounts(accountsFile, accounts)
+				os.Remove("active_cookie.txt")
+				fmt.Println("Semua akun berhasil direset.")
+			}
 			continue
 		} else if choice == newIdx {
-			fmt.Println("   - username:")
-			scanner.Scan(); u := strings.TrimSpace(scanner.Text())
-			fmt.Println("   - password:")
-			scanner.Scan(); p := strings.TrimSpace(scanner.Text())
-			fmt.Println("   - chatid:")
-			scanner.Scan(); c := strings.TrimSpace(scanner.Text())
+			u := PromptString("   - username: ")
+			p := PromptString("   - password: ")
+			c := PromptString("   - chatid: ") // Assuming required? Or Optional? Let's say required for now based on legacy.
 			
 			// Auto email fallback
 			e := "botolbarokah@gmail.com" 
@@ -84,10 +81,6 @@ func RunManager() {
 				fmt.Printf("[%s] Checking existing session... ", utils.ColorYellow)
 				if err := wCheck.CheckSession(); err == nil {
 					fmt.Printf("%sValid! Resuming...%s\n", utils.ColorGreen, utils.ColorReset)
-					// Verify we really have the ID? CheckSession could perhaps parse it.
-					// But for now, we assume if valid, we proceed.
-					// We need to ensure the `active_cookie.txt` remains.
-					// Break to main menu
 					break
 				} else {
 					fmt.Printf("%sExpired/Invalid (%v). Re-login...%s\n", utils.ColorRed, err, utils.ColorReset)
@@ -113,20 +106,16 @@ func RunManager() {
 
 	for {
 		utils.Eco(fmt.Sprintf("\n%s=== MENU UTAMA ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
-		fmt.Println("")
 		fmt.Println("1. add new worker")
 		fmt.Println("2. list worker")
 		fmt.Println("3. Logout")
-		fmt.Printf("   %sPilih Menu: %s", utils.ColorYellow, utils.ColorReset)
 		
-		scanner.Scan()
-		menuChoice := strings.TrimSpace(scanner.Text())
+		menuChoice := PromptIntRange(fmt.Sprintf("   %sPilih Menu (1-3): %s", utils.ColorYellow, utils.ColorReset), 1, 3)
 
 		switch menuChoice {
-		case "1":
+		case 1:
 			// ADD NEW WORKER
-			fmt.Printf("\n%snama worker :: %s", utils.ColorWhite, utils.ColorYellow)
-			scanner.Scan(); workerName := strings.TrimSpace(scanner.Text())
+			workerName := PromptUniqueWorkerName(fmt.Sprintf("\n%snama worker :: %s", utils.ColorWhite, utils.ColorYellow))
 
 			// Load Stations
 			stations, err := getStations()
@@ -145,44 +134,34 @@ func RunManager() {
 			}
 			w.Flush()
 
-			fmt.Printf("\n%sStasiun keberangkatan :: %s", utils.ColorWhite, utils.ColorYellow)
-			scanner.Scan(); origin := strings.ToUpper(strings.TrimSpace(scanner.Text()))
-
-			fmt.Printf("%sStasiun tujuan        :: %s", utils.ColorWhite, utils.ColorYellow)
-			scanner.Scan(); destination := strings.ToUpper(strings.TrimSpace(scanner.Text()))
+			// Select Stations by Index (Safe)
+			fmt.Println("\n(Masukan angka Index stasiun dari tabel di atas)")
+			origin := PromptStationSelection(fmt.Sprintf("%sPilih Index Stasiun Keberangkatan :: %s", utils.ColorWhite, utils.ColorYellow), stations)
+			destination := PromptStationSelection(fmt.Sprintf("%sPilih Index Stasiun Tujuan :: %s", utils.ColorWhite, utils.ColorYellow), stations)
 
 			fmt.Printf("\n%stujuan dari (%s) ke (%s)%s\n", utils.ColorWhite, origin, destination, utils.ColorReset)
 
-			fmt.Printf("%sjumlah penumpang dewasa::: %s", utils.ColorWhite, utils.ColorYellow)
-			scanner.Scan(); adultQty := strings.TrimSpace(scanner.Text())
+			adultQtyStr := PromptIntRange(fmt.Sprintf("%sjumlah penumpang dewasa::: %s", utils.ColorWhite, utils.ColorYellow), 1, 9)
+			infantQtyStr := PromptIntRange(fmt.Sprintf("%sJumlah penumpang anak:: %s", utils.ColorWhite, utils.ColorYellow), 0, 9)
 
-			fmt.Printf("%sJumlah penumpang anak:: %s", utils.ColorWhite, utils.ColorYellow)
-			scanner.Scan(); infantQty := strings.TrimSpace(scanner.Text())
-
-			// Moved Email Input Here (as requested)
-			fmt.Printf("%sEmail Pemesan (Default: %s) :: %s", utils.ColorWhite, activeAccount.Email, utils.ColorYellow)
-			scanner.Scan(); inputEmail := strings.TrimSpace(scanner.Text())
+			// Moved Email Input Here
+			inputEmail := PromptStringOptional(fmt.Sprintf("%sEmail Pemesan (Default: %s) :: %s", utils.ColorWhite, activeAccount.Email, utils.ColorYellow))
 			if inputEmail == "" { inputEmail = activeAccount.Email }
 
-			fmt.Printf("\n%stanggal (DD/MM/YYYY) :: %s", utils.ColorWhite, utils.ColorYellow)
-			scanner.Scan(); dateInput := strings.TrimSpace(scanner.Text())
+			// Validasi Tanggal (Masa Depan)
+			dateInput := PromptDateFuture(fmt.Sprintf("\n%stanggal (DD/MM/YYYY) :: %s", utils.ColorWhite, utils.ColorYellow))
 			
 			// H-46 Manual Train Input (Blind)
-			fmt.Printf("\n%skode kereta (Transporter No, e.g. 81, 284) :: %s", utils.ColorWhite, utils.ColorYellow)
-			scanner.Scan(); trainCode := strings.TrimSpace(scanner.Text())
-			
-			fmt.Printf("%skelas (EKO/EKS/BIS)        :: %s", utils.ColorWhite, utils.ColorYellow)
-			scanner.Scan(); trainClass := strings.TrimSpace(scanner.Text())
-			
-			fmt.Printf("%ssubkelas (A/C/Q/H/...)     :: %s", utils.ColorWhite, utils.ColorYellow)
-			scanner.Scan(); trainSubClass := strings.TrimSpace(scanner.Text())
+			trainCode := PromptString(fmt.Sprintf("\n%skode kereta (Transporter No, e.g. 81, 284) :: %s", utils.ColorWhite, utils.ColorYellow))
+			trainClass := PromptString(fmt.Sprintf("%skelas (EKO/EKS/BIS)        :: %s", utils.ColorWhite, utils.ColorYellow))
+			trainSubClass := PromptString(fmt.Sprintf("%ssubkelas (A/C/Q/H/...)     :: %s", utils.ColorWhite, utils.ColorYellow))
 
 			fmt.Println("\nlaunching for worker")
 			fmt.Println("\nsetelah worker launching, tab master ini akan kembali ke menu utama")
 
-			spawnWorkerV2(workerName, origin, destination, dateInput, adultQty, infantQty, trainCode, trainClass, trainSubClass, inputEmail)
+			spawnWorkerV2(workerName, origin, destination, dateInput, strconv.Itoa(adultQtyStr), strconv.Itoa(infantQtyStr), trainCode, trainClass, trainSubClass, inputEmail)
 
-		case "2":
+		case 2:
 			// LIST WORKER
 			fmt.Println("\n=== LIST WORKER ===")
 			files, _ := ioutil.ReadDir(".")
@@ -203,9 +182,10 @@ func RunManager() {
 				fmt.Printf("%d. Run ALL Workers\n", len(workers)+1)
 				fmt.Printf("99. Reset All (Delete All Workers)\n")
 				
-				fmt.Printf("   %sPilih :: %s", utils.ColorYellow, utils.ColorReset)
-				scanner.Scan(); ch := strings.TrimSpace(scanner.Text())
-				idx, _ := strconv.Atoi(ch)
+				// Validate List Choice
+				// Range is complicated: 1..len(workers), len+1, and 99.
+				// PromptInt is safest, check manually
+				idx := PromptInt(fmt.Sprintf("   %sPilih :: %s", utils.ColorYellow, utils.ColorReset))
 				
 				if idx == len(workers)+1 {
 					// RUN ALL
@@ -215,9 +195,7 @@ func RunManager() {
 					}
 				} else if idx == 99 {
 					// RESET ALL
-					fmt.Printf("Are you sure? This will delete ALL saved workers! (y/n): ")
-					scanner.Scan(); confirm := strings.TrimSpace(scanner.Text())
-					if confirm == "y" {
+					if PromptYN("Are you sure? This will delete ALL saved workers!") {
 						for _, f := range workers {
 							os.Remove(f)
 							fmt.Printf("Deleted %s\n", f)
@@ -226,10 +204,12 @@ func RunManager() {
 					}
 				} else if idx > 0 && idx <= len(workers) {
 					spawnLoader(workers[idx-1])
+				} else {
+					fmt.Printf("%sInvalid Selection!%s\n", utils.ColorRed, utils.ColorReset)
 				}
 			}
 			
-		case "3":
+		case 3:
 			// Logout
 			os.Remove("active_cookie.txt") // Clear session
 			fmt.Println("Berhasil Logout.")

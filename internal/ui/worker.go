@@ -6,8 +6,6 @@ import (
 	"io/ioutil"
 	"net/http"
 	"sort"
-	"strconv"
-	"strings"
 	"time"
 
 	"bot_kai/internal/config"
@@ -52,22 +50,16 @@ func RunWorker(cfg flow.TaskConfig) {
 	
 	for i := 0; i < cfg.AdultQuantity; i++ {
 		p := flow.Passenger{}
-		fmt.Printf("nama penumpang (Dewasa %d): ", i+1)
-		scanner.Scan(); p.Name = strings.TrimSpace(scanner.Text())
-		
-		fmt.Printf("nik penumpang (Dewasa %d): ", i+1)
-		scanner.Scan(); p.Identity = strings.TrimSpace(scanner.Text())
+		p.Name = PromptName(fmt.Sprintf("nama penumpang (Dewasa %d): ", i+1))
+		p.Identity = PromptNIK(fmt.Sprintf("nik penumpang (Dewasa %d): ", i+1))
 		fmt.Println("")
 		passengers.Adults = append(passengers.Adults, p)
 	}
 	
 	for i := 0; i < cfg.InfantQuantity; i++ {
 		p := flow.Passenger{}
-		fmt.Printf("nama penumpang (Anak %d): ", i+1)
-		scanner.Scan(); p.Name = strings.TrimSpace(scanner.Text())
-		
-		fmt.Printf("nik penumpang (Anak %d): ", i+1)
-		scanner.Scan(); p.Identity = strings.TrimSpace(scanner.Text())
+		p.Name = PromptName(fmt.Sprintf("nama penumpang (Anak %d): ", i+1))
+		p.Identity = PromptNIK(fmt.Sprintf("nik penumpang (Anak %d): ", i+1))
 		fmt.Println("")
 		passengers.Infants = append(passengers.Infants, p)
 	}
@@ -75,19 +67,13 @@ func RunWorker(cfg flow.TaskConfig) {
 	fmt.Println("==========================================")
 	
 	// 3. Timer Setup
-	fmt.Printf("masukan jam booking (e.g. 00:00:00): ")
-	scanner.Scan(); targetTimeStr := strings.TrimSpace(scanner.Text())
+	targetTimeStr := PromptStringOptional("masukan jam booking (e.g. 00:00:00): ")
 
-	fmt.Printf("masukan jeda spam (detik, e.g. 0): ")
-	scanner.Scan(); delayStr := strings.TrimSpace(scanner.Text())
-	if delayVal, err := strconv.Atoi(delayStr); err == nil {
-		cfg.Delay = delayVal
-	} else {
-		cfg.Delay = 0
-	}
+	cfg.Delay = PromptInt("masukan jeda spam (detik, e.g. 0): ")
 	
-	fmt.Printf("add to list(y/n): ")
-	scanner.Scan(); saveList := strings.TrimSpace(scanner.Text())
+	saveList := "n"
+	if PromptYN("add to list?") { saveList = "y" }
+
 	if saveList == "y" {
 		state := struct{
 			Config flow.TaskConfig
@@ -105,8 +91,8 @@ func RunWorker(cfg flow.TaskConfig) {
 		fmt.Printf("saved to %s\n", cfg.WorkerName)
 	}
 
-	fmt.Printf("mau jalan di background?(y/n): ")
-	scanner.Scan(); bgMode := strings.TrimSpace(scanner.Text())
+	bgMode := "n"
+	if PromptYN("mau jalan di background?") { bgMode = "y" }
 	
 	// 5. Initialize Worker
 	// We need to load cookie

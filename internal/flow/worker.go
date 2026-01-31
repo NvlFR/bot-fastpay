@@ -515,6 +515,20 @@ func (w *Worker) HandleBookingResponse(resp string, err error) bool {
 		}
 		fmt.Printf("[%s] %sRATE LIMIT DETECTED! Sleeping for %d seconds...%s\n", timestamp, utils.ColorYellow, delay, utils.ColorReset)
 		time.Sleep(time.Duration(delay) * time.Second)
+	} else if strings.Contains(errStr, "booking dengan tidak normal") {
+		// ABNORMAL BOOKING DETECTION -> ROTATE IDENTITY
+		fmt.Printf("[%s] %sABNORMAL DETECTED! Rotating Caller Data...%s\n", timestamp, utils.ColorYellow, utils.ColorReset)
+		
+		newName := utils.RandomName()
+		newPhone := "08" + utils.RandomDigits(10)
+		w.Passengers.CallerName = newName
+		w.Passengers.CallerPhone = newPhone
+		
+		fmt.Printf("[%s] New Caller: %s | %s\n", timestamp, newName, newPhone)
+		
+		// Optional: delay slightly to let rotation sink in?
+		time.Sleep(1 * time.Second)
+		
 	} else {
 		if errStr == "" {
 			fmt.Printf("[%s] Failed (Unknown): %s\n", timestamp, resp)
