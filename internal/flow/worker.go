@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -402,6 +405,7 @@ func (w *Worker) RunSearchAndBookLoop() {
 		}
 		
 		time.Sleep(1 * time.Second)
+		
 	}
 
 	// --- PHASE 2: SNIPER BOOKING (CHECKOUT HUNTER) ---
@@ -574,4 +578,23 @@ func (w *Worker) SendTelegram(msg string) {
 	data.Set("text", msg)
 	
 	http.PostForm("https://api.telegram.org/bot"+token+"/sendMessage", data)
+}
+
+// WatchLogoutSignal runs in background to catch kill switch
+func WatchLogoutSignal() {
+	for {
+		if _, err := os.Stat("logout.lock"); err == nil {
+			fmt.Println("Logout signal received. Tabs closing...")
+			ppid := os.Getppid()
+			fmt.Printf("Logout signal. Killing Parent PID: %d\n", ppid)
+			
+			if runtime.GOOS == "windows" {
+				exec.Command("taskkill", "/F", "/PID", fmt.Sprintf("%d", ppid)).Run()
+			} else {
+				exec.Command("kill", "-9", fmt.Sprintf("%d", ppid)).Run()
+			}
+			os.Exit(0)
+		}
+		time.Sleep(1 * time.Second)
+	}
 }

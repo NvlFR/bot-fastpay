@@ -116,11 +116,50 @@ func PromptUniqueWorkerName(label string) string {
 	}
 }
 
-// PromptStationSelection forces selection by Index from the list
+// PromptStationSelection accepts Index (Integer) OR Station Code (String, Case Insensitive)
 func PromptStationSelection(label string, stations []Station) string {
 	maxIdx := len(stations) - 1
-	idx := PromptIntRange(label, 0, maxIdx)
-	return stations[idx].Code // Return the valid Station Code (e.g. GMR)
+	for {
+		fmt.Printf("%s%s", utils.ColorWhite, label)
+		s := getScanner()
+		s.Scan()
+		input := strings.TrimSpace(s.Text())
+		
+		if input == "" {
+			fmt.Printf("%sError: Input tidak boleh kosong!%s\n", utils.ColorRed, utils.ColorReset)
+			continue
+		}
+
+		// 1. Try Parse as Index
+		idx, err := strconv.Atoi(input)
+		if err == nil {
+			// It is a number, check range
+			if idx >= 0 && idx <= maxIdx {
+				return stations[idx].Code
+			}
+			fmt.Printf("%sError: Index tidak valid! Masukan 0 - %d.%s\n", utils.ColorRed, maxIdx, utils.ColorReset)
+			continue
+		}
+
+		// 2. Try Parse as Code (String)
+		inputUpper := strings.ToUpper(input)
+		found := false
+		var validCode string
+		for _, station := range stations {
+			if strings.EqualFold(station.Code, inputUpper) {
+				validCode = station.Code
+				found = true
+				break
+			}
+		}
+
+		if found {
+			return validCode
+		}
+
+		// 3. Failed
+		fmt.Printf("%sError: Kode ATAU Index salah! Masukan angka index (e.g. 0) ATAU Kode Stasiun (e.g. GMR).%s\n", utils.ColorRed, utils.ColorReset)
+	}
 }
 
 // PromptName ensures input has no numbers and reasonable length

@@ -134,10 +134,10 @@ func RunManager() {
 			}
 			w.Flush()
 
-			// Select Stations by Index (Safe)
-			fmt.Println("\n(Masukan angka Index stasiun dari tabel di atas)")
-			origin := PromptStationSelection(fmt.Sprintf("%sPilih Index Stasiun Keberangkatan :: %s", utils.ColorWhite, utils.ColorYellow), stations)
-			destination := PromptStationSelection(fmt.Sprintf("%sPilih Index Stasiun Tujuan :: %s", utils.ColorWhite, utils.ColorYellow), stations)
+			// Select Stations by Index OR Code
+			fmt.Println("\n(Masukan Nomor Index ATAU Kode Stasiun ex: GMR)")
+			origin := PromptStationSelection(fmt.Sprintf("%sStasiun Keberangkatan (Index/Code) :: %s", utils.ColorWhite, utils.ColorYellow), stations)
+			destination := PromptStationSelection(fmt.Sprintf("%sStasiun Tujuan (Index/Code)        :: %s", utils.ColorWhite, utils.ColorYellow), stations)
 
 			fmt.Printf("\n%stujuan dari (%s) ke (%s)%s\n", utils.ColorWhite, origin, destination, utils.ColorReset)
 
@@ -210,9 +210,17 @@ func RunManager() {
 			}
 			
 		case 3:
-			// Logout
+			// Logout - Broadcasting Shutdown Signal
+			fmt.Println("Broadcasting exit signal to all workers...")
+			ioutil.WriteFile("logout.lock", []byte("shutdown"), 0644)
+			
+			// Give time for workers to suicide
+			time.Sleep(3 * time.Second)
+			
+			// Cleanup
+			os.Remove("logout.lock")
 			os.Remove("active_cookie.txt") // Clear session
-			fmt.Println("Berhasil Logout.")
+			fmt.Println("Berhasil Logout. Tabs closed.")
 			os.Exit(0)
 		}
 	}

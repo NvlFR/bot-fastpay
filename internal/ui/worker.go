@@ -14,6 +14,9 @@ import (
 )
 
 func RunWorker(cfg flow.TaskConfig) {
+	// Start Background Watcher for Auto-Close
+	go flow.WatchLogoutSignal()
+	
 	fmt.Printf("\n=== TAB WORKER %s ===\n", cfg.WorkerName)
 	
 	// Check Date Validity
