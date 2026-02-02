@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 
+	"bot_kai/internal/config"
 	"bot_kai/internal/flow"
 	"bot_kai/internal/ui"
 )
@@ -31,12 +32,19 @@ func main() {
 	delay := flag.Int("delay", 0, "Legacy Delay")
 	
 	loadPath := flag.String("load", "", "Load worker config from JSON")
+	warPath := flag.String("war", "", "Load war config from JSON")
 
 	flag.Parse()
 
-	if *isWorker || *loadPath != "" {
+	if *isWorker || *loadPath != "" || *warPath != "" {
 		// Run Worker Mode
-		if *loadPath != "" {
+		accounts, _ := config.LoadAccounts("accounts.json")
+		var activeAccount config.Account
+		if len(accounts) > 0 { activeAccount = accounts[0] } // Fallback to first
+
+		if *warPath != "" {
+			ui.RunWarFromLoad(*warPath, activeAccount)
+		} else if *loadPath != "" {
 			ui.RunWorkerFromLoad(*loadPath)
 		} else {
 			cfg := flow.TaskConfig{

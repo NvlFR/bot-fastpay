@@ -1,14 +1,8 @@
 [
-    {
-        "username": "jawara@a067",
-        "password": "M@spur2000",
-        "email": "botolbarokah@gmail.com",
-        "chatId": "1189808234"
-    },
-    {
-        "username": "jawara@a067",
-        "password": "M@spur2000",
-        "email": "botolbarokah@gmail.com",
-        "chatId": "1189808234"
-    }
+  {
+    "phone_number": "082210128824",
+    "pin": "778899",
+    "email": "botolbarokah@gmail.com",
+    "chatId": "1189808234"
+  }
 ]

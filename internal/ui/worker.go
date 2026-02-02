@@ -14,134 +14,54 @@ import (
 )
 
 func RunWorker(cfg flow.TaskConfig) {
-	// Start Background Watcher for Auto-Close
+	// Start Background Watcher
 	go flow.WatchLogoutSignal()
 	
-	fmt.Printf("\n=== TAB WORKER %s ===\n", cfg.WorkerName)
+	fmt.Printf("\n=== TAB WORKER %s (Interactive Mode) ===\n", cfg.WorkerName)
 	
 	// Check Date Validity
 	if t, err := time.Parse("02/01/2006", cfg.Date); err == nil {
 		now := time.Now()
-		// Compare checks if Date is strictly before Today (ignoring time)
 		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 		if t.Before(today) {
 			utils.Eco(fmt.Sprintf("\n%s[WARNING] TANGGAL %s SUDAH LEWAT!%s\n", utils.ColorRed, cfg.Date, utils.ColorReset), 0)
-			utils.Eco(fmt.Sprintf("%sJadwal kemungkinan besar KOSONG/TIDAK DITEMUKAN.%s\n\n", utils.ColorRed, utils.ColorReset), 0)
 		}
 	}
 	
-	// 1. Passenger Contact Info
-	passengers := flow.PassengerData{}
-	
-	// Random Caller
-	passengers.CallerName = utils.RandomName()
-	passengers.CallerPhone = "08" + utils.RandomDigits(10)
-
-	fmt.Printf("nama pemesan :: %s\n", passengers.CallerName)
-	fmt.Printf("nomor hp     :: %s\n", passengers.CallerPhone)
-	
-	// Manual Email Input (Passed from Manager)
-	passengers.CallerEmail = cfg.Email
-	if passengers.CallerEmail == "" { passengers.CallerEmail = "botolbarokah@gmail.com" }
-	
-	fmt.Printf("email        :: %s%s%s\n", utils.ColorYellow, passengers.CallerEmail, utils.ColorReset)
-
-	fmt.Println("\n==========================================")
-	
-	// 2. Passenger Data Input
-	fmt.Printf("mohon masukan %d data penumpang\n\n", cfg.AdultQuantity + cfg.InfantQuantity)
-	
-	for i := 0; i < cfg.AdultQuantity; i++ {
-		p := flow.Passenger{}
-		p.Name = PromptName(fmt.Sprintf("nama penumpang (Dewasa %d): ", i+1))
-		p.Identity = PromptNIK(fmt.Sprintf("nik penumpang (Dewasa %d): ", i+1))
-		fmt.Println("")
-		passengers.Adults = append(passengers.Adults, p)
-	}
-	
-	for i := 0; i < cfg.InfantQuantity; i++ {
-		p := flow.Passenger{}
-		p.Name = PromptName(fmt.Sprintf("nama penumpang (Anak %d): ", i+1))
-		p.Identity = PromptNIK(fmt.Sprintf("nik penumpang (Anak %d): ", i+1))
-		fmt.Println("")
-		passengers.Infants = append(passengers.Infants, p)
-	}
-	
-	fmt.Println("==========================================")
-	
-	// 3. Timer Setup
-	targetTimeStr := PromptStringOptional("masukan jam booking (e.g. 00:00:00): ")
-
-	cfg.Delay = PromptInt("masukan jeda spam (detik, e.g. 0): ")
-	
-	saveList := "n"
-	if PromptYN("add to list?") { saveList = "y" }
-
-	if saveList == "y" {
-		state := struct{
-			Config flow.TaskConfig
-			Passengers flow.PassengerData
-			TargetTime string
-		}{
-			Config: cfg,
-			Passengers: passengers,
-			TargetTime: targetTimeStr,
-		}
-		
-		fName := fmt.Sprintf("worker_%s.json", cfg.WorkerName)
-		data, _ := json.MarshalIndent(state, "", "  ")
-		ioutil.WriteFile(fName, data, 0644)
-		fmt.Printf("saved to %s\n", cfg.WorkerName)
-	}
-
-	bgMode := "n"
-	if PromptYN("mau jalan di background?") { bgMode = "y" }
-	
-	// 5. Initialize Worker
-	// We need to load cookie
+	// Initializing...
+	// Load Cookie
 	cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
 	cookieStr := string(cookieBytes)
-	acc := config.Account{Email: cfg.Email} // Dummy account struct
-	worker := flow.NewWorker(1, acc, cfg)
-	worker.SetCookie(cookieStr)
-	worker.Passengers = passengers
-
-	// 6. Wait for Timer
-	if bgMode == "y" {
-		fmt.Println("Background mode not fully implemented yet in OS. Running here...")
-	}
-
-	if targetTimeStr != "" {
-		fmt.Printf("menunggu untuk jam booking %s....\n", targetTimeStr)
-		// Parse target time
-		for {
-			now := time.Now()
-			// Parse HH:mm:ss for TODAY
-			target, err := time.Parse("15:04:05", targetTimeStr)
-			if err != nil {
-				fmt.Println("Invalid time format. Starting immediately.")
-				break
-			}
-			targetDate := time.Date(now.Year(), now.Month(), now.Day(), target.Hour(), target.Minute(), target.Second(), 0, now.Location())
-			
-			if now.After(targetDate) {
-				break
-			}
-			
-			timeLeft := targetDate.Sub(now)
-			fmt.Printf("\rCountdown: %v   ", timeLeft.Round(time.Second))
-			time.Sleep(500 * time.Millisecond)
-		}
-		fmt.Println("")
-	}
-
-	// 7. Start Spam (H-46 Mode: Search & Book Loop)
-	fmt.Printf("[%s] worker %s START SPAM SEARCH\n", time.Now().Format("15:04:05"), cfg.WorkerName)
-	worker.RunSearchAndBookLoop()
 	
-	// Keep window open if loop breaks
-	// worker.RunBookingLoop contains infinite loop, so this is unreachable usually
-}
+	acc := config.Account{Email: cfg.Email} 
+	// Initialize Worker
+	worker := flow.NewWorker(1, acc, cfg)
+	
+	// Load Stations Map
+	if err := worker.LoadStations("stations.json"); err != nil {
+		fmt.Printf("Warning: Failed to load stations.json: %v. Search might fail.\n", err)
+	}
+
+	// Restore Session
+	worker.SetCookie(cookieStr)
+	
+	// Bridge to Tiket FastPay
+	if err := worker.BridgeLogin(); err != nil {
+		fmt.Printf("[WARN] Bridge Login Failed (Session might be invalid): %v\n", err)
+	} else {
+		// Warm-up Session
+		if err := worker.VisitDashboard(); err != nil {
+			fmt.Printf("[WARN] Failed to visit dashboard: %v\n", err)
+		}
+	}
+	
+	// Start KeepAlive
+	worker.StartKeepAlive()
+	
+	// Start Interactive Flow
+	worker.RunInteractiveBooking()
+}	
+
 
 func promptOrRandom(input string, random string) string {
 	if input != "" { return input }

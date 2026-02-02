@@ -7,10 +7,10 @@ import (
 )
 
 type Account struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Email    string `json:"email"`
-	ChatID   string `json:"chatId"`
+	PhoneNumber string `json:"phone_number"`
+	Pin         string `json:"pin"`
+	Email       string `json:"email"`
+	ChatID      string `json:"chatId"`
 }
 
 func LoadAccounts(path string) ([]Account, error) {

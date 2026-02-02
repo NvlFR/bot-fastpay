@@ -1,9 +1,11 @@
 package flow
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"io/ioutil"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -11,181 +13,321 @@ import (
 	"bot_kai/pkg/utils"
 )
 
-// Helper to save cookie
-func (w *Worker) saveCookieToDisk() {
-	// We check the cookie jar for the GDS cookie
-	u, _ := url.Parse(Host)
-	cookies := w.Client.HttpClient.Jar.Cookies(u)
-	for _, c := range cookies {
-		if c.Name == "GDS" {
-			ioutil.WriteFile("active_cookie.txt", []byte(c.Value), 0644)
-			break
-		}
-	}
-}
-
-// Login performs the full login flow including CSRF, OTP, and Force Logout
+// Login performs the FastPay login flow
 func (w *Worker) Login() error {
-	utils.Eco(fmt.Sprintf("[%d] Logging in as %s...\n", w.TaskID, w.Account.Username), 5*time.Millisecond)
+	utils.Eco(fmt.Sprintf("[%d] Logging in as %s...\n", w.TaskID, w.Account.PhoneNumber), 5*time.Millisecond)
 
-	// 1. Get CSRF Token
-	csrf, err := w.GetCsrfToken()
-	if err != nil {
-		return fmt.Errorf("failed to get CSRF: %v", err)
+	// 1. Visit Main Page to get Initial Cookies (Fingerprint, Session, etc)
+	if err := w.VisitMainPage(); err != nil {
+		fmt.Printf("[WARN] Failed to visit main page: %v\n", err)
 	}
 
-	// 2. Perform Login
-	return w.performLogin(csrf, 0)
+	// 2. Perform Login Check
+	return w.performLogin(0)
 }
 
-func (w *Worker) GetCsrfToken() (string, error) {
-	// Simple GET to /login - typical basic header
+func (w *Worker) VisitMainPage() error {
 	headers := map[string]string{
-		"User-Agent": utils.RandomUserAgent(),
+		"User-Agent": w.UserAgent,
 	}
-	
-	body, err := w.Client.Request("GET", Host+"/login", headers, nil)
-	if err != nil {
-		return "", err
-	}
-
-	// Parse CSRF from meta tag
-	if start := strings.Index(body, "name=\"csrf-token\" content=\""); start != -1 {
-		rest := body[start+27:]
-		if end := strings.Index(rest, "\""); end != -1 {
-			token := rest[:end]
-			return token, nil
-		}
-	}
-	
-	return "", fmt.Errorf("CSRF token not found in response")
+	_, err := w.Client.Request("GET", Host+"/", headers, nil)
+	return err
 }
 
-func (w *Worker) performLogin(csrf string, retry int) error {
+func (w *Worker) performLogin(retry int) error {
 	if retry > 3 {
 		return fmt.Errorf("max login retries exceeded")
 	}
 
-	endpoint := Host + "/login/login"
+	endpoint := Host + "/main/check_login"
 	data := url.Values{}
-	data.Set("username", w.Account.Username)
-	data.Set("password", w.Account.Password)
+	data.Set("outlet", w.Account.PhoneNumber)
+	data.Set("pin", w.Account.Pin)
+	data.Set("tipe", "0")
+	// Fake request location
+	data.Set("lat", "")
+	data.Set("lon", "")
+	data.Set("city", "")
+	data.Set("region", "")
 
-	headers := w.Headers(true, "", csrf)
+	headers := w.Headers(true, "", "") // true = AJAX (X-Requested-With)
 
 	res, err := w.Client.Request("POST", endpoint, headers, []byte(data.Encode()))
 	if err != nil {
 		return err
 	}
+    fmt.Printf("[DEBUG] Login Response: %s\n", res)
 
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(res), &parsed); err != nil {
-		return fmt.Errorf("invalid json response: %v", err)
+		return fmt.Errorf("invalid json response from check_login: %v | Body: %s", err, res)
 	}
 
-	errNum := 0
-	if val, ok := parsed["errNum"].(float64); ok {
-		errNum = int(val)
+	// Response Code Check
+	rc, _ := parsed["response_code"].(string)
+	desc, _ := parsed["description"].(string)
+	
+	// Fallback keys
+	if rc == "" {
+		rc, _ = parsed["rc"].(string)
 	}
-
-	// Handle OTP (999)
-	if errNum == 999 {
-		fmt.Printf("[%d] OTP Required! Please check SMS/Email.\n", w.TaskID)
-		fmt.Printf("[%d] Enter OTP: ", w.TaskID)
-		var otp string
-		fmt.Scanln(&otp)
-
-		return w.checkOtp(csrf, otp)
+	if desc == "" {
+		desc, _ = parsed["keterangan"].(string)
 	}
-
-	// Handle Session Stuck (333)
-	if errNum == 333 {
-		fmt.Printf("[%d] Account Stuck (Error 333). Force Logout...\n", w.TaskID)
-		w.Signout(csrf)
-		time.Sleep(2 * time.Second)
-		return w.performLogin(csrf, retry+1)
-	}
-
-	// Success check
-	if errNum == 0 {
-		userId := ""
-		if result, ok := parsed["result"].(map[string]interface{}); ok {
-			if uid, ok := result["USER_ID"].(string); ok {
-				userId = uid
-			}
-		}
-		utils.Eco(fmt.Sprintf("[%d] Login Success! UserID: %s\n", w.TaskID, userId), 5*time.Millisecond)
-		
-		// Save cookie to active_cookie.txt
+	
+	// Case 00: Direct Success
+	if rc == "00" {
+		utils.Eco(fmt.Sprintf("[%d] Login Success! Msg: %s\n", w.TaskID, desc), 5*time.Millisecond)
 		w.saveCookieToDisk()
-		
 		return nil
 	}
 
-	return fmt.Errorf("login failed: %v", parsed)
+	// Case 33 OR 01: OTP Required
+	if rc == "33" || rc == "01" {
+		utils.Eco(fmt.Sprintf("[%d] OTP Required (RC=%s). Msg: %s\n", w.TaskID, rc, desc), 5*time.Millisecond)
+		return w.handleOtpFlow()
+	}
+
+	// Case 423: Limit?
+	if rc == "423" {
+		return fmt.Errorf("login status: %s (Limit Reached?)", rc)
+	}
+
+	return fmt.Errorf("login failed: [%s] %s", rc, desc)
 }
 
-func (w *Worker) checkOtp(csrf string, otp string) error {
-	endpoint := Host + "/login/check-otp"
-	data := url.Values{}
-	data.Set("username", w.Account.Username)
-	data.Set("password", w.Account.Password)
-	data.Set("otp", otp)
-
-	headers := w.Headers(true, "", csrf)
-	res, err := w.Client.Request("POST", endpoint, headers, []byte(data.Encode()))
+func (w *Worker) handleOtpFlow() error {
+	// 1. Select Method (Default WA)
+	// In a real bot, we might ask user. Here we default to WA.
+	via := "wa"
+	
+	fmt.Printf("[%d] Requesting OTP via %s...\n", w.TaskID, via)
+	
+	// POST /main/request_otp_wa
+	endpoint := fmt.Sprintf("%s/main/request_otp_%s", Host, via)
+	headers := w.Headers(true, "", "")
+	
+	res, err := w.Client.Request("POST", endpoint, headers, nil)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to send otp: %v", err)
 	}
 	
-	if strings.Contains(res, "\"errNum\":0") {
-		fmt.Printf("[%d] OTP Verified. Login Success.\n", w.TaskID)
-		w.saveCookieToDisk() // Save here too
+	// Check response from Send OTP
+	// Usually returns JSON
+	fmt.Printf("[%d] OTP Request Response: %s\n", w.TaskID, res)
+
+	// 2. Prompt User for OTP
+	fmt.Printf("[%d] Enter OTP (Check WhatsApp): ", w.TaskID)
+	var otpKey string
+	if _, err := fmt.Scanln(&otpKey); err != nil {
+	    // Handle potential scan error if user just hits enter, though Scanln usually blocks.
+	    // If Scanln fails, we can't proceed.
+	    return fmt.Errorf("failed to read OTP input: %v", err)
+	}
+	
+	// 3. Confirm Key
+	// POST /main/confirm_key
+	// data: key, via
+	endpointConfirm := Host + "/main/confirm_key"
+	data := url.Values{}
+	data.Set("key", otpKey)
+	data.Set("via", via)
+	
+	resConfirm, err := w.Client.Request("POST", endpointConfirm, headers, []byte(data.Encode()))
+	if err != nil {
+		return fmt.Errorf("confirm_key error: %v", err)
+	}
+	
+	fmt.Printf("[%d] Confirm Response: %s\n", w.TaskID, resConfirm)
+	
+	var parsed map[string]interface{}
+	json.Unmarshal([]byte(resConfirm), &parsed)
+	
+	rc, _ := parsed["rc"].(string)
+	// Check for "00"
+	if rc == "00" {
+		utils.Eco(fmt.Sprintf("[%d] OTP Verified! Login Completing...\n", w.TaskID), 10*time.Millisecond)
+		w.saveCookieToDisk()
 		return nil
 	}
-	return fmt.Errorf("OTP validation failed: %s", res)
-}
-
-func (w *Worker) Signout(csrf string) {
-	endpoint := Host + "/login/logout"
-	headers := w.Headers(true, "", csrf)
-	w.Client.Request("POST", endpoint, headers, []byte("_method=POST"))
-}
-
-// CheckSession verifies if the current cookie is still valid
-func (w *Worker) CheckSession() error {
-	// Try accessing the dashboard or main page
-	endpoint := Host + "/"
-	// Header without specific CSRF initially
-	headers := w.Headers(false, "", "") 
 	
-	// Ensure cookie usage is forced from Jar? Helper Headers() does it if we pass cookie, 
-	// but w.Client.Request also uses Jar. 
-	// We'll rely on Jar being set.
+	return fmt.Errorf("OTP Verification Failed. RC: %s", rc)
+}
+
+// Signout performs logout
+func (w *Worker) Signout(csrf string) {
+	endpoint := Host + "/logout"
+	headers := w.Headers(false, "", "") // Normal GET
+	w.Client.Request("GET", endpoint, headers, nil)
+}
+
+// Helper to save cookie
+func (w *Worker) saveCookieToDisk() {
+	var allCookies []*http.Cookie
+	
+	uAuth, _ := url.Parse(AuthHost)
+	allCookies = append(allCookies, w.Client.HttpClient.Jar.Cookies(uAuth)...)
+	
+	uBook, _ := url.Parse(BookingHost)
+	allCookies = append(allCookies, w.Client.HttpClient.Jar.Cookies(uBook)...)
+
+	// Save ALL cookies
+	var cookieStrs []string
+	seen := make(map[string]bool)
+	
+	for _, c := range allCookies {
+		// Avoid duplicates if domains share cookies
+		key := c.Name + "=" + c.Value
+		if seen[key] { continue }
+		seen[key] = true
+		
+		cookieStrs = append(cookieStrs, key)
+	}
+	
+	if len(cookieStrs) > 0 {
+		fullCookie := strings.Join(cookieStrs, "; ")
+		ioutil.WriteFile("active_cookie.txt", []byte(fullCookie), 0644)
+	}
+}
+
+// BridgeLogin performs the SSO handshake from Loket2 to Tiket
+func (w *Worker) BridgeLogin() error {
+	utils.Eco(fmt.Sprintf("[%d] Bridging Session to Tiket FastPay...\n", w.TaskID), 5*time.Millisecond)
+
+	// 1. Get the Redirect Page
+	endpoint := AuthHost + "/main/travel"
+	headers := w.Headers(false, "", "")
+	res, err := w.Client.Request("GET", endpoint, headers, nil)
+	if err != nil {
+		return fmt.Errorf("bridge fetch failed: %v", err)
+	}
+
+	// 2. Extract Token and Action
+	// Token: name="token_fastravel" value='"..."'
+	if !strings.Contains(res, "token_fastravel") {
+		return fmt.Errorf("bridge token not found in response")
+	}
+	
+	tokenStart := strings.Index(res, "value='\"") + 8
+	tokenEnd := strings.Index(res[tokenStart:], "\"'")
+	if tokenStart == -1 || tokenEnd == -1 {
+		return fmt.Errorf("failed to parse token")
+	}
+	token := res[tokenStart : tokenStart+tokenEnd]
+	
+	// Action: action="..."
+	actionStart := strings.Index(res, "action=\"") + 8
+	actionEnd := strings.Index(res[actionStart:], "\"")
+	actionUrl := res[actionStart : actionStart+actionEnd]
+	
+	// Fix double slash if present (e.g. //login)
+	actionUrl = strings.Replace(actionUrl, ".id//login", ".id/login", 1)
+	
+	// 3. Post Token
+	fmt.Printf("[%d] Posting SSO Token to %s...\n", w.TaskID, actionUrl)
+	
+	data := url.Values{}
+	data.Set("token_fastravel", token)
+	
+	// Header must match form submit
+	headersPost := w.Headers(false, "", "")
+	headersPost["User-Agent"] = w.UserAgent // Ensure sticky UA
+	headersPost["Content-Type"] = "application/x-www-form-urlencoded"
+	headersPost["Referer"] = endpoint
+	
+	resPost, err := w.Client.Request("POST", actionUrl, headersPost, []byte(data.Encode()))
+	if err != nil {
+		// If it's a redirect, Client might handle it or return error?
+		// Usually 302 is handled automatically by Go's client. 
+		// If it succeeded, we should have cookies in Jar.
+		// Check invalid response?
+		fmt.Printf("[WARN] Bridge Post Error (might be redirect): %v\n", err)
+	}
+	
+	// Check if we got redirected to dashboard or something
+	if strings.Contains(resPost, "Logout") || (len(resPost) > 0 && !strings.Contains(resPost, "mode kunci otomatis")) {
+		utils.Eco(fmt.Sprintf("[%d] Bridge Success!\n", w.TaskID), 0)
+		w.saveCookieToDisk()
+		return nil
+	}
+	
+	if strings.Contains(resPost, "mode kunci otomatis") {
+		return fmt.Errorf("bridge failed: SESSION LOCKED")
+	}
+	
+	return nil
+}
+
+// CheckSession verifies if we are still logged in
+func (w *Worker) CheckSession() error {
+	// Access main page
+	endpoint := AuthHost + "/"
+	headers := w.Headers(false, "", "") 
 	
 	res, err := w.Client.Request("GET", endpoint, headers, nil)
 	if err != nil {
 		return err
 	}
 	
-	// If redirected to login or contains login form
-	if strings.Contains(res, "login-form") || strings.Contains(res, "/login/login") {
-		return fmt.Errorf("session invalid")
+	// If response contains the login form ID, we are NOT logged in
+	if strings.Contains(res, "id=\"login-form\"") || strings.Contains(res, "name=\"txt_id\"") {
+		return fmt.Errorf("session invalid (login form detected)")
 	}
 	
-	// Simple check: if we see "Logout" button or User Profile, it's valid.
-	if strings.Contains(res, "Logout") || strings.Contains(res, "Sign Out") || strings.Contains(res, "Dashboard") {
+	// If we see "Logout" or "Keluar", we are logged in
+	if strings.Contains(strings.ToLower(res), "logout") || strings.Contains(strings.ToLower(res), "keluar") {
+		// Deep Check: Verify Booking Host (Catch Session Lock)
+		if err := w.VisitDashboard(); err != nil {
+			return fmt.Errorf("session invalid/locked on booking host: %v", err)
+		}
 		return nil
 	}
 	
-	// If ambiguous, assume invalid to be safe, or valid if not login page?
-	// Let's assume if it doesn't have "login-form", it *might* be okay, but "Logout" is safer.
-	// But let's check for the specific Error 333 text just in case? No that's for login.
+	// Fallback: If we don't see login form, assume valid (risky but okay for now)
+	return nil
+}
+
+// VisitDashboard accesses the Booking Host dashboard to ensure session is active
+func (w *Worker) VisitDashboard() error {
+	endpoint := BookingHost + "/" 
 	
-	// Fallback: Check if we are NOT at login page.
-	if !strings.Contains(res, "name=\"username\"") {
-		return nil // Assume valid if no login inputs
+	// Ensure we use valid headers/cookies
+	// Use headers similar to what Search uses
+	req, err := http.NewRequest("GET", endpoint, nil)
+	if err != nil { return err }
+	
+	req.Header.Set("User-Agent", w.UserAgent)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+	req.Header.Set("Referer", AuthHost+"/")
+	
+	// Sync cookies if needed (though Jar handles it)
+	u, _ := url.Parse(BookingHost)
+	cookies := w.Client.HttpClient.Jar.Cookies(u)
+	if len(cookies) > 0 {
+		w.Client.HttpClient.Jar.SetCookies(u, cookies)
+	}
+
+	fmt.Printf("[INFO] Visiting Dashboard (%s) to warm-up session...\n", endpoint)
+	resp, err := w.Client.HttpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	
+	defer resp.Body.Close()
+	
+	// Read body to detect lock
+	scanner := bufio.NewScanner(resp.Body)
+	var sb strings.Builder
+	for scanner.Scan() { sb.WriteString(scanner.Text() + "\n") }
+	html := sb.String()
+
+	if strings.Contains(html, "mode kunci otomatis") || strings.Contains(html, "halaman reservasi Anda akan terkunci") {
+		fmt.Printf("[WARN] Dashboard Access: SESSION LOCKED! Saving dump to dashboard_lock_dump.html\n")
+		ioutil.WriteFile("dashboard_lock_dump.html", []byte(html), 0644)
+		// Optional: We can return error to trigger re-bridge if the caller handles it
+		return fmt.Errorf("dashboard locked")
 	}
 	
-	return fmt.Errorf("session expired")
+	return nil
 }

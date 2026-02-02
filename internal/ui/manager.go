@@ -29,12 +29,12 @@ func RunManager() {
 
 	// 1. Account Manager Loop
 	for {
-		utils.Eco(fmt.Sprintf("\n%s=== ACCOUNT MANAGER V1013 (LOGIC FIX) ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
+		utils.Eco(fmt.Sprintf("\n%s=== ACCOUNT MANAGER V2.0 (FastPay) ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
 		fmt.Println("Pilih Akun:")
 		fmt.Println("")
 
 		for i, acc := range accounts {
-			fmt.Printf("%d. %s\n", i+1, acc.Username)
+			fmt.Printf("%d. %s\n", i+1, acc.PhoneNumber)
 		}
 		newIdx := len(accounts) + 1
 		resetIdx := len(accounts) + 2
@@ -55,14 +55,14 @@ func RunManager() {
 			}
 			continue
 		} else if choice == newIdx {
-			u := PromptString("   - username: ")
-			p := PromptString("   - password: ")
-			c := PromptString("   - chatid: ") // Assuming required? Or Optional? Let's say required for now based on legacy.
+			u := PromptString("   - No HP: ")
+			p := PromptString("   - PIN: ")
+			c := PromptString("   - ChatID (Telegram): ") 
 			
 			// Auto email fallback
 			e := "botolbarokah@gmail.com" 
 
-			accounts = append(accounts, config.Account{Username: u, Password: p, Email: e, ChatID: c})
+			accounts = append(accounts, config.Account{PhoneNumber: u, Pin: p, Email: e, ChatID: c})
 			config.SaveAccounts(accountsFile, accounts)
 			fmt.Println("Akun berhasil ditambahkan!")
 			continue
@@ -101,7 +101,7 @@ func RunManager() {
 	}
 
 	// 2. Main Menu Loop
-	fmt.Printf("\n%sinformasi: Anda saat ini login sebagai: %s%s\n", utils.ColorYellow, activeAccount.Username, utils.ColorReset)
+	fmt.Printf("\n%sinformasi: Anda saat ini login sebagai: %s%s\n", utils.ColorYellow, activeAccount.PhoneNumber, utils.ColorReset)
 	fmt.Printf("%sinformasi: Anda saat ini berada di Tab Induk%s\n", utils.ColorYellow, utils.ColorReset)
 
 	for {
@@ -109,8 +109,12 @@ func RunManager() {
 		fmt.Println("1. add new worker")
 		fmt.Println("2. list worker")
 		fmt.Println("3. Logout")
+		fmt.Println("4. Scrape Schedules (CSV)")
+		fmt.Println("5. Test Concurrency (POC)")
+		fmt.Println("6. add new worker H-45")
+		fmt.Println("7. list worker H-45")
 		
-		menuChoice := PromptIntRange(fmt.Sprintf("   %sPilih Menu (1-3): %s", utils.ColorYellow, utils.ColorReset), 1, 3)
+		menuChoice := PromptIntRange(fmt.Sprintf("   %sPilih Menu (1-7): %s", utils.ColorYellow, utils.ColorReset), 1, 7)
 
 		switch menuChoice {
 		case 1:
@@ -152,9 +156,10 @@ func RunManager() {
 			dateInput := PromptDateFuture(fmt.Sprintf("\n%stanggal (DD/MM/YYYY) :: %s", utils.ColorWhite, utils.ColorYellow))
 			
 			// H-46 Manual Train Input (Blind)
-			trainCode := PromptString(fmt.Sprintf("\n%skode kereta (Transporter No, e.g. 81, 284) :: %s", utils.ColorWhite, utils.ColorYellow))
-			trainClass := PromptString(fmt.Sprintf("%skelas (EKO/EKS/BIS)        :: %s", utils.ColorWhite, utils.ColorYellow))
-			trainSubClass := PromptString(fmt.Sprintf("%ssubkelas (A/C/Q/H/...)     :: %s", utils.ColorWhite, utils.ColorYellow))
+			// H-46 Manual Train Input (Blind) -> Disabled per user request
+			trainCode := "" 
+			trainClass := ""
+			trainSubClass := ""
 
 			fmt.Println("\nlaunching for worker")
 			fmt.Println("\nsetelah worker launching, tab master ini akan kembali ke menu utama")
@@ -222,6 +227,66 @@ func RunManager() {
 			os.Remove("active_cookie.txt") // Clear session
 			fmt.Println("Berhasil Logout. Tabs closed.")
 			os.Exit(0)
+			
+		case 4: 
+			// SCRAPE MODE
+			fmt.Println("\n=== SCRAPE SCHEDULES (CSV) ===")
+			
+			// Load Stations
+			stations, err := getStations()
+			if err != nil {
+				fmt.Printf("Error loading stations: %v\n", err)
+				continue
+			}
+
+			// Select Stations
+			origin := PromptStationSelection("Origin (Index/Code/City) :: ", stations)
+			dest := PromptStationSelection("Destination (Index/Code/City) :: ", stations)
+			
+			// Date
+			startDate := PromptDateFuture("Start Date (DD/MM/YYYY) :: ")
+			days := PromptIntRange("Duration (Days) [1-30] :: ", 1, 30)
+
+			// Init Worker
+			w := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
+			
+			// Load Cookie
+			cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
+			if len(cookieBytes) > 0 {
+				w.SetCookie(strings.TrimSpace(string(cookieBytes)))
+			} else {
+				// Login if needed
+				if err := w.Login(); err != nil {
+					fmt.Printf("Login Failed: %v\n", err)
+					continue
+				}
+			}
+
+			// Run Scraper
+			if err := w.ScrapeRange(origin, dest, startDate, days); err != nil {
+				fmt.Printf("Scrape Failed: %v\n", err)
+			}
+			
+			PromptString("\nPress Enter to return to menu...")
+
+		case 5:
+			// CONCURRENCY TEST
+			fmt.Println("\n=== CONCURRENCY TEST (POC) ===")
+			conc := PromptIntRange("Parallel Workers (1-20) :: ", 1, 20)
+			
+			w := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
+			// Load Cookie
+			cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
+			if len(cookieBytes) > 0 {
+				w.SetCookie(strings.TrimSpace(string(cookieBytes)))
+			}
+			
+			w.TestConcurrency(conc)
+			PromptString("\nPress Enter to return to menu...")
+		case 6:
+			AddWarWorker()
+		case 7:
+			ListWarWorkers(activeAccount)
 		}
 	}
 }
