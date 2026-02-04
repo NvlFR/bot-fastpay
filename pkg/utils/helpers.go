@@ -3,6 +3,7 @@ package utils
 import (
 	"fmt"
 	"math/rand"
+	"os"
 	"strings"
 	"time"
 )
@@ -80,4 +81,14 @@ func RandomPhone() string {
 		suffix += fmt.Sprintf("%d", rand.Intn(10))
 	}
 	return prefix + suffix
+}
+
+// AppendLog writes a message to a file with a timestamp.
+func AppendLog(filename, msg string) {
+	f, err := os.OpenFile(filename, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil { return }
+	defer f.Close()
+	
+	ts := time.Now().Format("2006-01-02 15:04:05")
+	if _, err := f.WriteString(fmt.Sprintf("[%s] %s\n", ts, msg)); err != nil { return }
 }

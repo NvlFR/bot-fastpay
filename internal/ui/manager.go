@@ -7,11 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
-
-	"text/tabwriter"
 
 	"bot_kai/internal/config"
 	"bot_kai/internal/flow"
@@ -29,7 +26,7 @@ func RunManager() {
 
 	// 1. Account Manager Loop
 	for {
-		utils.Eco(fmt.Sprintf("\n%s=== ACCOUNT MANAGER V2.0 (FastPay) ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
+		utils.Eco(fmt.Sprintf("\n%s=== ACCOUNT MANAGER V1.0 (FastPay) ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
 		fmt.Println("Pilih Akun:")
 		fmt.Println("")
 
@@ -55,9 +52,12 @@ func RunManager() {
 			}
 			continue
 		} else if choice == newIdx {
-			u := PromptString("   - No HP: ")
+			u := PromptString("   - No HP (08xxx): ")
+			if !strings.HasPrefix(u, "08") || len(u) < 10 {
+				// Basic validation (or improved in future)
+			}
 			p := PromptString("   - PIN: ")
-			c := PromptString("   - ChatID (Telegram): ") 
+			c := PromptStringOptional("   - ChatID Telegram (Optional): ") 
 			
 			// Auto email fallback
 			e := "botolbarokah@gmail.com" 
@@ -70,7 +70,7 @@ func RunManager() {
 			activeAccount = &accounts[choice-1]
 			
 			// Check for existing session
-			cookieBytes, err := ioutil.ReadFile("active_cookie.txt")
+			cookieBytes, err := ioutil.ReadFile("logs/active_cookie.txt")
 			if err == nil && len(cookieBytes) > 0 {
 				cookieStr := string(cookieBytes) // Clean newline if needed
 				cookieStr = strings.TrimSpace(cookieStr)
@@ -106,187 +106,67 @@ func RunManager() {
 
 	for {
 		utils.Eco(fmt.Sprintf("\n%s=== MENU UTAMA ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
-		fmt.Println("1. add new worker")
-		fmt.Println("2. list worker")
+		fmt.Println("1. add new worker H-45")
+		fmt.Println("2. list worker H-45")
 		fmt.Println("3. Logout")
-		fmt.Println("4. Scrape Schedules (CSV)")
-		fmt.Println("5. Test Concurrency (POC)")
-		fmt.Println("6. add new worker H-45")
-		fmt.Println("7. list worker H-45")
+		fmt.Println("T. testing(script)")
 		
-		menuChoice := PromptIntRange(fmt.Sprintf("   %sPilih Menu (1-7): %s", utils.ColorYellow, utils.ColorReset), 1, 7)
+		fmt.Printf("   %sPilih Menu :: %s", utils.ColorYellow, utils.ColorReset)
+		
+		scanner.Scan()
+		choice := strings.TrimSpace(strings.ToLower(scanner.Text()))
 
-		switch menuChoice {
-		case 1:
-			// ADD NEW WORKER
-			workerName := PromptUniqueWorkerName(fmt.Sprintf("\n%snama worker :: %s", utils.ColorWhite, utils.ColorYellow))
-
-			// Load Stations
-			stations, err := getStations()
-			if err != nil {
-				fmt.Printf("Error loading stations: %v\n", err)
-				continue
-			}
-
-			// Display Stations (Table View)
-			w := new(tabwriter.Writer)
-			w.Init(os.Stdout, 0, 8, 2, ' ', 0)
-			fmt.Fprintln(w, "Index\tID\tName\tCode")
-			fmt.Fprintln(w, "-----\t--\t----\t----")
-			for i, s := range stations {
-				fmt.Fprintf(w, "[%d]\t%s\t%s\t%s\n", i, strconv.Itoa(i), s.Name, s.Code)
-			}
-			w.Flush()
-
-			// Select Stations by Index OR Code
-			fmt.Println("\n(Masukan Nomor Index ATAU Kode Stasiun ex: GMR)")
-			origin := PromptStationSelection(fmt.Sprintf("%sStasiun Keberangkatan (Index/Code) :: %s", utils.ColorWhite, utils.ColorYellow), stations)
-			destination := PromptStationSelection(fmt.Sprintf("%sStasiun Tujuan (Index/Code)        :: %s", utils.ColorWhite, utils.ColorYellow), stations)
-
-			fmt.Printf("\n%stujuan dari (%s) ke (%s)%s\n", utils.ColorWhite, origin, destination, utils.ColorReset)
-
-			adultQtyStr := PromptIntRange(fmt.Sprintf("%sjumlah penumpang dewasa::: %s", utils.ColorWhite, utils.ColorYellow), 1, 9)
-			infantQtyStr := PromptIntRange(fmt.Sprintf("%sJumlah penumpang anak:: %s", utils.ColorWhite, utils.ColorYellow), 0, 9)
-
-			// Moved Email Input Here
-			inputEmail := PromptStringOptional(fmt.Sprintf("%sEmail Pemesan (Default: %s) :: %s", utils.ColorWhite, activeAccount.Email, utils.ColorYellow))
-			if inputEmail == "" { inputEmail = activeAccount.Email }
-
-			// Validasi Tanggal (Masa Depan)
-			dateInput := PromptDateFuture(fmt.Sprintf("\n%stanggal (DD/MM/YYYY) :: %s", utils.ColorWhite, utils.ColorYellow))
-			
-			// H-46 Manual Train Input (Blind)
-			// H-46 Manual Train Input (Blind) -> Disabled per user request
-			trainCode := "" 
-			trainClass := ""
-			trainSubClass := ""
-
-			fmt.Println("\nlaunching for worker")
-			fmt.Println("\nsetelah worker launching, tab master ini akan kembali ke menu utama")
-
-			spawnWorkerV2(workerName, origin, destination, dateInput, strconv.Itoa(adultQtyStr), strconv.Itoa(infantQtyStr), trainCode, trainClass, trainSubClass, inputEmail)
-
-		case 2:
-			// LIST WORKER
-			fmt.Println("\n=== LIST WORKER ===")
-			files, _ := ioutil.ReadDir(".")
-			var workers []string
-			for _, f := range files {
-				if strings.HasPrefix(f.Name(), "worker_") && strings.HasSuffix(f.Name(), ".json") {
-					workers = append(workers, f.Name())
-				}
-			}
-			
-			if len(workers) == 0 {
-				fmt.Println("No saved workers.")
-			} else {
-				for i, f := range workers {
-					name := strings.TrimSuffix(strings.TrimPrefix(f, "worker_"), ".json")
-					fmt.Printf("%d. %s\n", i+1, name)
-				}
-				fmt.Printf("%d. Run ALL Workers\n", len(workers)+1)
-				fmt.Printf("99. Reset All (Delete All Workers)\n")
-				
-				// Validate List Choice
-				// Range is complicated: 1..len(workers), len+1, and 99.
-				// PromptInt is safest, check manually
-				idx := PromptInt(fmt.Sprintf("   %sPilih :: %s", utils.ColorYellow, utils.ColorReset))
-				
-				if idx == len(workers)+1 {
-					// RUN ALL
-					for _, f := range workers {
-						spawnLoader(f)
-						time.Sleep(500 * time.Millisecond)
-					}
-				} else if idx == 99 {
-					// RESET ALL
-					if PromptYN("Are you sure? This will delete ALL saved workers!") {
-						for _, f := range workers {
-							os.Remove(f)
-							fmt.Printf("Deleted %s\n", f)
-						}
-						fmt.Println("All workers reset.")
-					}
-				} else if idx > 0 && idx <= len(workers) {
-					spawnLoader(workers[idx-1])
-				} else {
-					fmt.Printf("%sInvalid Selection!%s\n", utils.ColorRed, utils.ColorReset)
-				}
-			}
-			
-		case 3:
+		switch choice {
+		case "1":
+			AddWarWorker(activeAccount)
+		case "2":
+			ListWarWorkers(activeAccount)
+		case "3":
 			// Logout - Broadcasting Shutdown Signal
 			fmt.Println("Broadcasting exit signal to all workers...")
-			ioutil.WriteFile("logout.lock", []byte("shutdown"), 0644)
-			
-			// Give time for workers to suicide
+			ioutil.WriteFile("logs/logout.lock", []byte("shutdown"), 0644)
 			time.Sleep(3 * time.Second)
-			
-			// Cleanup
-			os.Remove("logout.lock")
-			os.Remove("active_cookie.txt") // Clear session
+			os.Remove("logs/logout.lock")
+			os.Remove("logs/active_cookie.txt") // Clear session
 			fmt.Println("Berhasil Logout. Tabs closed.")
 			os.Exit(0)
+		case "t":
+			// TESTING MENU
+			fmt.Println("\n=== TESTING MENU ===")
+			fmt.Println("1. Scrape Schedules (CSV)")
+			fmt.Println("2. Test Concurrency (POC)")
+			fmt.Println("3. Legacy Regular Worker (Add)")
+			fmt.Println("4. Legacy Regular Worker (List)")
+			fmt.Println("C. Cancel")
 			
-		case 4: 
-			// SCRAPE MODE
-			fmt.Println("\n=== SCRAPE SCHEDULES (CSV) ===")
-			
-			// Load Stations
-			stations, err := getStations()
-			if err != nil {
-				fmt.Printf("Error loading stations: %v\n", err)
-				continue
+			subChoice := PromptString("Pilih Test :: ")
+			switch subChoice {
+			case "1":
+				// Scrape Logic from old case 4
+				// ... (Keeping reuse by calling a method if refactored, or inline)
+				// Inline scrape logic for now (copied from old case 4)
+				fmt.Println("\n=== SCRAPE SCHEDULES (CSV) ===")
+				stations, err := getStations()
+				if err != nil { fmt.Printf("Error: %v\n", err); continue }
+				origin := PromptStationSelection("Origin (Index/Code/City) :: ", stations)
+				dest := PromptStationSelection("Destination (Index/Code/City) :: ", stations)
+				startDate := PromptDateFuture("Start Date (DD/MM/YYYY) :: ")
+				days := PromptIntRange("Duration (Days) [1-30] :: ", 1, 30)
+				w := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
+				cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
+				if len(cookieBytes) > 0 { w.SetCookie(strings.TrimSpace(string(cookieBytes))) }
+				if err := w.ScrapeRange(origin, dest, startDate, days); err != nil { fmt.Printf("Scrape Failed: %v\n", err) }
+				PromptString("\nPress Enter...")
+			case "2":
+				// Concurrency from old case 5
+				fmt.Println("\n=== CONCURRENCY TEST (POC) ===")
+				conc := PromptIntRange("Parallel Workers (1-20) :: ", 1, 20)
+				w := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
+				cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
+				if len(cookieBytes) > 0 { w.SetCookie(strings.TrimSpace(string(cookieBytes))) }
+				w.TestConcurrency(conc)
+				PromptString("\nPress Enter...")
 			}
-
-			// Select Stations
-			origin := PromptStationSelection("Origin (Index/Code/City) :: ", stations)
-			dest := PromptStationSelection("Destination (Index/Code/City) :: ", stations)
-			
-			// Date
-			startDate := PromptDateFuture("Start Date (DD/MM/YYYY) :: ")
-			days := PromptIntRange("Duration (Days) [1-30] :: ", 1, 30)
-
-			// Init Worker
-			w := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
-			
-			// Load Cookie
-			cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
-			if len(cookieBytes) > 0 {
-				w.SetCookie(strings.TrimSpace(string(cookieBytes)))
-			} else {
-				// Login if needed
-				if err := w.Login(); err != nil {
-					fmt.Printf("Login Failed: %v\n", err)
-					continue
-				}
-			}
-
-			// Run Scraper
-			if err := w.ScrapeRange(origin, dest, startDate, days); err != nil {
-				fmt.Printf("Scrape Failed: %v\n", err)
-			}
-			
-			PromptString("\nPress Enter to return to menu...")
-
-		case 5:
-			// CONCURRENCY TEST
-			fmt.Println("\n=== CONCURRENCY TEST (POC) ===")
-			conc := PromptIntRange("Parallel Workers (1-20) :: ", 1, 20)
-			
-			w := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
-			// Load Cookie
-			cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
-			if len(cookieBytes) > 0 {
-				w.SetCookie(strings.TrimSpace(string(cookieBytes)))
-			}
-			
-			w.TestConcurrency(conc)
-			PromptString("\nPress Enter to return to menu...")
-		case 6:
-			AddWarWorker()
-		case 7:
-			ListWarWorkers(activeAccount)
 		}
 	}
 }

@@ -1,1 +1,0 @@
-Code: Booking Success! Check last_booking_result.html for Code. | Train: GAJAHWONG (106B) | Price: 265000

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io/ioutil"
 	"net/http"
 	"net/url"
 	"os"
@@ -40,6 +41,7 @@ type Worker struct {
 	StopChan chan bool
 	UserAgent string
 	Stations map[string]string // Code -> FullValue mapping
+	LastResponseBody string // Store last search HTML for parsing in SelectTrain
 }
 
 type TaskConfig struct {
@@ -232,9 +234,7 @@ func (w *Worker) Search() ([]interface{}, error) {
 	var sb strings.Builder
 	for scanner.Scan() { sb.WriteString(scanner.Text() + "\n") }
 	resp := sb.String()
-
-	// Dump HTML for analysis
-	os.WriteFile("last_search_response.html", []byte(resp), 0644)
+	w.LastResponseBody = resp // Save for SelectTrain parsing
 
 	// Check Session Lock
 	if strings.Contains(resp, "mode kunci otomatis") || strings.Contains(resp, "halaman reservasi Anda akan terkunci") {
@@ -247,25 +247,43 @@ func (w *Worker) Search() ([]interface{}, error) {
 		return nil, fmt.Errorf("search failed or redirected (No Result / Form).")
 	}
 
-	// PARSE SCHEDULES FROM FORMS
-	// We use the same logic as SelectTrain to ensure Index Alignment
+	// PARSE SCHEDULES (New Logic: Split by btn-action as forms are commented out)
 	var schedules []interface{}
-	forms := strings.Split(resp, "</form>")
+	// Split by "btn-action" div which wraps the inputs
+	blocks := strings.Split(resp, "class=\"btn-action\"")
 	
-	for _, f := range forms {
-		if strings.Contains(f, "booking_kereta") && strings.Contains(f, "<form") {
-			// Extract Details from Hidden Fields
+	for i, f := range blocks {
+		if i == 0 { continue } // Skip header garbage
+		
+		// Check if this block has train data (inputs)
+		if strings.Contains(f, "txt_train_no") {
+			// CHECK AVAILABILITY: Skip if button is disabled or "Tidak Tersedia" or "Kursi Habis"
+			// FastPay keeps the form inputs but disables the button for full trains.
+			if strings.Contains(f, "disabled=\"disabled\"") || strings.Contains(f, "Tidak Tersedia") || strings.Contains(f, "Kursi Habis") {
+				continue // Skip this train, it's not bookable
+			}
+
 			sched := make(map[string]interface{})
 			
-			// Pattern: <input type="hidden" name="KEY" value="VALUE">
-			reInput := regexp.MustCompile(`<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"[^>]*>`)
-			matches := reInput.FindAllStringSubmatch(f, -1)
+			// Extract all input tags
+			reInput := regexp.MustCompile(`<input[^>]+>`)
+			inputTags := reInput.FindAllString(f, -1)
 			
-			for _, m := range matches {
-				key := strings.ToLower(m[1])
-				val := m[2]
+			reName := regexp.MustCompile(`name="([^"]+)"`)
+			reValue := regexp.MustCompile(`value="([^"]*)"`)
+			
+			for _, tag := range inputTags {
+				name := ""
+				nameMatch := reName.FindStringSubmatch(tag)
+				if len(nameMatch) > 1 { name = nameMatch[1] }
 				
-				// Map common keys to standard names
+				val := ""
+				valMatch := reValue.FindStringSubmatch(tag)
+				if len(valMatch) > 1 { val = valMatch[1] }
+				
+				if name == "" { continue }
+				
+				key := strings.ToLower(name)
 				if strings.Contains(key, "train_name") || key == "kereta" { sched["train_name"] = val }
 				if strings.Contains(key, "train_class") || key == "kelas" { sched["class"] = val }
 				if strings.Contains(key, "train_subclass") { sched["subclass"] = val } 
@@ -275,13 +293,15 @@ func (w *Worker) Search() ([]interface{}, error) {
 				if strings.Contains(key, "train_no") { sched["train_no"] = val }
 			}
 			
-			// Manual Fallback for Train Name/Class if not in hidden (sometimes in visible text)
-			// But for now reliance on hidden fields is safest for "SelectTrain"
-			
-			if _, ok := sched["train_name"]; ok {
+			if _, ok := sched["train_no"]; ok {
 				schedules = append(schedules, sched)
 			}
 		}
+	}
+
+	if len(schedules) == 0 {
+		fmt.Printf("[DEBUG] 0 Matches. Warning: Check format. Dumping debug_search_fail.html\n")
+		ioutil.WriteFile("debug_search_fail.html", []byte(resp), 0644)
 	}
 
 	return schedules, nil
@@ -301,10 +321,10 @@ func (w *Worker) GetSearchForm() (string, map[string]string, error) {
 	if err != nil { return "", nil, err }
 	defer resp.Body.Close()
 	
-	scanner := bufio.NewScanner(resp.Body)
-	var sb strings.Builder
-	for scanner.Scan() { sb.WriteString(scanner.Text() + "\n") }
-	html := sb.String()
+	bodyBytes, _ := ioutil.ReadAll(resp.Body)
+	bodyStr := string(bodyBytes)
+	
+	html := bodyStr
 	
 	// Check Session Lock BEFORE scraping
 	if strings.Contains(html, "mode kunci otomatis") || strings.Contains(html, "halaman reservasi Anda akan terkunci") {
@@ -338,29 +358,32 @@ func (w *Worker) GetSearchForm() (string, map[string]string, error) {
 // Legacy block to match replace endline
 
 
+type EnkripItem struct {
+	UrlGetEnkrip string `json:"url_get_enkrip"`
+	Enkripsi     string `json:"enkripsi"`
+}
+
 // SelectTrain picks a train by index from the search result and POSTs to booking form
 func (w *Worker) SelectTrain(index int) (string, error) {
 	fmt.Printf("[INFO] Selecting Train Index: %d\n", index)
 	
-	// 1. Read last search response
-	content, err := os.ReadFile("last_search_response.html")
-	if err != nil { return "", fmt.Errorf("no search result found: %v", err) }
-	html := string(content)
+	// 1. Read last search response from memory (thread-safe)
+	if w.LastResponseBody == "" { return "", fmt.Errorf("no search result in memory") }
+	html := w.LastResponseBody
+	
+	// Dump for debugging regex
+	os.WriteFile("last_search_dump.html", []byte(html), 0644)
 
 	// 2. Find all Forms that look like train booking forms
-	// Pattern: <form ... action="...booking_kereta" ...> ... <input type="hidden" name="org" ...> ... </form>
-	// We'll split by "</form>" and check for "booking_kereta"
-	forms := strings.Split(html, "</form>")
+	// NEW Logic: Split by "btn-action" as forms are commented out
+	blocks := strings.Split(html, "class=\"btn-action\"")
 	var candidateForms []string
 	
-	for _, f := range forms {
-		if strings.Contains(f, "booking_kereta") && strings.Contains(f, "<form") {
-			// Reconstruct form tag since split removed it (imperfect but works for scraping)
-			// Find the start of the form
-			idx := strings.LastIndex(f, "<form")
-			if idx != -1 {
-				candidateForms = append(candidateForms, f[idx:] + "</form>")
-			}
+	for i, f := range blocks {
+		if i == 0 { continue } // Header
+		// Check if it has input identifying it as a train form (e.g., txt_train_no)
+		if strings.Contains(f, "txt_train_no") {
+			candidateForms = append(candidateForms, f)
 		}
 	}
 	
@@ -375,24 +398,93 @@ func (w *Worker) SelectTrain(index int) (string, error) {
 	targetForm := candidateForms[index]
 	
 	// 3. Extract Action and Hidden Inputs
-	// Action
-	action := BookingHost + "/index.php/kereta/booking_kereta" // Default
-	reAction := regexp.MustCompile(`action="([^"]+)"`)
-	if matches := reAction.FindStringSubmatch(targetForm); len(matches) > 1 {
-		action = matches[1]
-	}
-
+	// Restoring Standard Endpoint for Booking
+	action := BookingHost + "/index.php/kereta/booking_kereta"
+	
 	// Inputs
 	data := url.Values{}
-	reInput := regexp.MustCompile(`<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"[^>]*>`)
-	matches := reInput.FindAllStringSubmatch(targetForm, -1)
-	for _, m := range matches {
-		data.Set(m[1], m[2])
+	// Extract all inputs (hidden or text inside the form)
+	// We use a broader regex to capture attributes
+	reInput := regexp.MustCompile(`<input[^>]+>`)
+	inputTags := reInput.FindAllString(targetForm, -1)
+	
+	reName := regexp.MustCompile(`name="([^"]+)"`)
+	reValue := regexp.MustCompile(`value="([^"]*)"`)
+	
+	for _, tag := range inputTags {
+		// Only care if it has a name
+		nameMatch := reName.FindStringSubmatch(tag)
+		if len(nameMatch) > 1 {
+			name := nameMatch[1]
+			val := ""
+			
+			valMatch := reValue.FindStringSubmatch(tag)
+			if len(valMatch) > 1 {
+				val = valMatch[1]
+			}
+			
+			data.Set(name, val)
+		}
 	}
 	
+	// 4. Handle Encryption Token (REQUIRED)
+	// Parse JSON array `var data_url_get_enkrip = JSON.parse('[]');`
+	reJson := regexp.MustCompile(`var data_url_get_enkrip = JSON.parse\('([^']+)'\);`)
+	matchJson := reJson.FindStringSubmatch(html)
+	if len(matchJson) > 1 {
+		jsonStr := matchJson[1]
+		// Unescape slashes if needed? Usually JS JSON string inside single quotes might need unescaping if it contains escaped quotes.
+		// `JSON.parse` implies it is a valid JSON string.
+		
+		var enkripList []EnkripItem
+		if err := json.Unmarshal([]byte(jsonStr), &enkripList); err == nil {
+			if index < len(enkripList) {
+				item := enkripList[index]
+				
+				// Fetch Token
+				// URL might be relative or absolute.
+				// url_get_enkrip usually contains the full URL or relative.
+				// Try to request it.
+				fmt.Printf("[DEBUG] Fetching Encryption Token: %s\n", item.UrlGetEnkrip)
+				
+				tokenReq, _ := http.NewRequest("GET", item.UrlGetEnkrip, nil)
+				tokenReq.Header.Set("User-Agent", w.UserAgent)
+				tokenReq.Header.Set("X-Requested-With", "XMLHttpRequest") // Mimic AJAX
+				tokenReq.Header.Set("Referer", BookingHost + "/kereta/cari_kereta")
+				
+				tokenResp, err := w.Client.HttpClient.Do(tokenReq)
+				if err == nil {
+					defer tokenResp.Body.Close()
+					bodyBytes, _ := ioutil.ReadAll(tokenResp.Body)
+					token := string(bodyBytes)
+					fmt.Printf("[DEBUG] Token Recv: %s\n", token)
+					
+					// Update Payload
+					data.Set("enkripsi", token)
+					
+					// Update JSON List for `data_url_get_enkrip` field
+					enkripList[index].Enkripsi = token
+					updatedJson, _ := json.Marshal(enkripList)
+					data.Set("data_url_get_enkrip", string(updatedJson))
+				} else {
+					fmt.Printf("[WARN] Failed to fetch token: %v\n", err)
+				}
+			} // index < len
+		} else {
+			fmt.Printf("[WARN] Failed to parse enc json: %v\n", err)
+		}
+	} else {
+		// Log specific substring to see why regex failed or if it's truly missing
+		if len(html) > 500 {
+			fmt.Printf("[DEBUG] HTML content (first 500 chars): %s\n", html[:500])
+		}
+		fmt.Printf("[WARN] No data_url_get_enkrip found in HTML. Regex failed.\n")
+	}
+
+	fmt.Printf("[DEBUG] Enkripsi Token: '%s' | URL: '%s'\n", data.Get("enkripsi"), data.Get("data_url_get_enkrip"))
 	fmt.Printf("[DEBUG] Selected Train Form Action: %s | Payloads: %d\n", action, len(data))
 	
-	// 4. POST to Action
+	// 5. POST to Action
 	req, err := http.NewRequest("POST", action, strings.NewReader(data.Encode()))
 	if err != nil { return "", err }
 	
@@ -419,32 +511,33 @@ func (w *Worker) SelectTrain(index int) (string, error) {
 	return "", fmt.Errorf("failed to load booking page (check last_booking_page.html)")
 }
 
-// Book submits the passenger data to the booking page
+// Response structs for payment_async
+type PaymentAsyncResponse struct {
+	ConfirmBookResponse map[string]interface{} `json:"confirmbook_response"`
+	PaymentResponse     map[string]interface{} `json:"payment_response"`
+}
+
+// Book submits the passenger data AND confirms payment to generate booking code
 func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error) {
 	fmt.Println("[INFO] Submitting Passenger Data...")
 	
-	// 1. Parse Form from Booking Page
-	// We assume there's one main form submitting to review_booking_kereta
-	action := BookingHost + "/index.php/kereta/review_booking_kereta" // Default
+	// 1. Parse Form from Booking Page (Passenger Input Page)
+	action := BookingHost + "/index.php/kereta/review_booking_kereta"
 	
-	// Extract Hidden Inputs (Token, Session ID, Train Data etc)
 	data := url.Values{}
-	
-	// Extract all inputs first (including hidden) checking strictly inside the form would be better
-	// but grabbing all hidden inputs usually works for FastPay structure
+	// Extract Hidden Inputs
 	reHidden := regexp.MustCompile(`<input[^>]*type="hidden"[^>]*name="([^"]+)"[^>]*value="([^"]*)"[^>]*>`)
 	matches := reHidden.FindAllStringSubmatch(bookingPageHTML, -1)
 	for _, m := range matches {
 		data.Set(m[1], m[2])
 	}
 	
-	// 2. Fill Passenger Data
-	// Adult 1
+	// Fill Passenger Data (Adult 1)
 	if len(pax.Adults) > 0 {
 		p1 := pax.Adults[0]
 		data.Set("txt_nama_dewasa_1", p1.Name)
 		data.Set("txt_no_identitas_dewasa_1", p1.Identity)
-		data.Set("txt_no_hp_dewasa_1", pax.CallerPhone) // Use caller phone for pax 1 usually
+		data.Set("txt_no_hp_dewasa_1", pax.CallerPhone)
 	}
 	
 	// Contact Data
@@ -452,8 +545,8 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	data.Set("txt_contact_phone", pax.CallerPhone)
 	data.Set("txt_contact_email", pax.CallerEmail)
 	
-	// 3. POST
-	fmt.Printf("[DEBUG] Booking Action: %s\n", action)
+	// 2. POST to Review Page
+	fmt.Printf("[DEBUG] Step 1: Submitting Pax Data (%s)\n", action)
 	
 	req, err := http.NewRequest("POST", action, strings.NewReader(data.Encode()))
 	if err != nil { return "", err }
@@ -469,17 +562,151 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	scanner := bufio.NewScanner(resp.Body)
 	var sb strings.Builder
 	for scanner.Scan() { sb.WriteString(scanner.Text() + "\n") }
-	resultHTML := sb.String()
+	reviewPageHTML := sb.String()
 	
-	os.WriteFile("last_booking_result.html", []byte(resultHTML), 0644)
+	// Save for debugging
+	os.WriteFile("last_review_page.html", []byte(reviewPageHTML), 0644)
 	
-	// Check Success
-	// Look for Booking Code usually "Kode Booking" or "RCB..."
-	if strings.Contains(resultHTML, "Kode Booking") || strings.Contains(resultHTML, "Bayar Sekarang") {
-		return "Booking Success! Check last_booking_result.html for Code.", nil
+	// Check if we are on Review Page
+	if !strings.Contains(reviewPageHTML, "frm_review_boking") {
+		return "", fmt.Errorf("failed to load review page")
+	}
+
+	// --- STEP 2: CONFIRM PAYMENT (Async) ---
+	fmt.Println("[INFO] Confirming Booking (Payment Async)...")
+	
+	// Extract inputs from Review Page for payment_async
+	paymentData := url.Values{}
+	matchesReview := reHidden.FindAllStringSubmatch(reviewPageHTML, -1)
+	for _, m := range matchesReview {
+		paymentData.Set(m[1], m[2])
 	}
 	
-	return "", fmt.Errorf("booking failed or pending? check last_booking_result.html")
+	// Ensure data_url_get_enkrip is present (sometimes field name differs in HTML vs JS)
+	// In the HTML it is class="data_url_get_enkrip" value="..."
+	// We need to robustly extract it.
+	reEnkrip := regexp.MustCompile(`class="data_url_get_enkrip"[^>]*value="([^"]*)"`) // simplified
+	matchEnkrip := reEnkrip.FindStringSubmatch(reviewPageHTML)
+	if len(matchEnkrip) > 1 {
+		paymentData.Set("data_url_get_enkrip", matchEnkrip[1]) // Override just in case
+	}
+	
+	// POST to payment_async
+	asyncAction := BookingHost + "/kereta/payment_async"
+	reqAsync, _ := http.NewRequest("POST", asyncAction, strings.NewReader(paymentData.Encode()))
+	reqAsync.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqAsync.Header.Set("Referer", BookingHost + "/index.php/kereta/review_booking_kereta")
+	reqAsync.Header.Set("X-Requested-With", "XMLHttpRequest")
+	reqAsync.Header.Set("User-Agent", w.UserAgent)
+	
+	respAsync, err := w.Client.HttpClient.Do(reqAsync)
+	if err != nil { return "", fmt.Errorf("payment_async failed: %v", err) }
+	defer respAsync.Body.Close()
+	
+	asyncBody, _ := ioutil.ReadAll(respAsync.Body)
+	fmt.Printf("[DEBUG] Payment Async Response: %s\n", string(asyncBody))
+	
+	var asyncResp PaymentAsyncResponse
+	if err := json.Unmarshal(asyncBody, &asyncResp); err != nil {
+		return "", fmt.Errorf("failed to parse payment_async json: %v", err)
+	}
+	
+	// Check RC
+	rcConfirm := fmt.Sprintf("%v", asyncResp.ConfirmBookResponse["rc"])
+	rcPayment := fmt.Sprintf("%v", asyncResp.PaymentResponse["rc"])
+	
+	fmt.Printf("[DEBUG] RC Confirm: %s | RC Payment: %s\n", rcConfirm, rcPayment)
+	
+	if rcConfirm != "00" {
+		return "", fmt.Errorf("booking rejected by server (RC=%s): %v", rcConfirm, asyncResp.ConfirmBookResponse["rd"])
+	}
+	
+	// NOTE: Even if Payment logic fails (insufficient balance), we might still have a booking code in ConfirmBookResponse?
+	// Usually ConfirmBookResponse has `book_code`.
+	// Let's check.
+	// But to get the full receipt page, we must proceed.
+	
+	// Prepare Final Submit
+	jsonConfirm, _ := json.Marshal(asyncResp.ConfirmBookResponse)
+	jsonPayment, _ := json.Marshal(asyncResp.PaymentResponse)
+	
+	paymentData.Set("confirmbook_response", string(jsonConfirm))
+	paymentData.Set("payment_response", string(jsonPayment))
+	
+	// --- STEP 3: FINAL POST (Payment) ---
+	finalAction := BookingHost + "/index.php/kereta/payment"
+	fmt.Println("[INFO] Finalizing Booking (Step 3)...")
+	
+	reqFinal, _ := http.NewRequest("POST", finalAction, strings.NewReader(paymentData.Encode()))
+	reqFinal.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqFinal.Header.Set("Referer", BookingHost + "/index.php/kereta/review_booking_kereta")
+	reqFinal.Header.Set("User-Agent", w.UserAgent)
+	
+	respFinal, err := w.Client.HttpClient.Do(reqFinal)
+	if err != nil { return "", err }
+	defer respFinal.Body.Close()
+	
+	scannerFinal := bufio.NewScanner(respFinal.Body)
+	var sbFinal strings.Builder
+	for scannerFinal.Scan() { sbFinal.WriteString(scannerFinal.Text() + "\n") }
+	finalHTML := sbFinal.String()
+	
+	os.WriteFile("last_booking_result.html", []byte(finalHTML), 0644)
+	
+	return w.ParseBookingReceipt(finalHTML)
+}
+
+// ParseBookingReceipt extracts details from the final page
+func (w *Worker) ParseBookingReceipt(html string) (string, error) {
+	// 1. Extract Booking Code
+	// <p class="title">Kode Booking ...</p><p><b style="font-size:20px">CODE</b></p>
+	// Or try regex for 6-char alphanum code usually uppercase
+	
+	// Simple Regex for code: 6 chars, A-Z0-9. But page might have many.
+	// Let's look for specific context if possible, or parse broadly.
+	
+	// Contextual Regex:
+	// Kode Booking ... <b ...>CODE</b>
+	reCode := regexp.MustCompile(`Kode Booking.*?<b[^>]*>([A-Z0-9]+)</b>`)
+	matchCode := reCode.FindStringSubmatch(strings.ReplaceAll(html, "\n", " ")) // Flatten for regex
+	
+	bookingCode := "UNKNOWN"
+	if len(matchCode) > 1 {
+		bookingCode = matchCode[1]
+	}
+	
+	// Check if really success
+	if !strings.Contains(html, "Booking Code") && !strings.Contains(html, "Berhasil Booking") {
+		return "", fmt.Errorf("booking confirmation missing in final page")
+	}
+	
+	// Extract Other Details for Notification
+	// Train Name
+	reTrain := regexp.MustCompile(`txt_train_name" value="([^"]+)"`)
+	matchTrain := reTrain.FindStringSubmatch(html)
+	trainName := "Kereta Api"
+	if len(matchTrain) > 1 { trainName = matchTrain[1] }
+	
+	// Price
+	rePrice := regexp.MustCompile(`txt_total_sales" value="([^"]+)"`)
+	matchPrice := rePrice.FindStringSubmatch(html)
+	price := "0"
+	if len(matchPrice) > 1 { price = matchPrice[1] }
+	
+	// Format Notification
+	msg := fmt.Sprintf(`
+NOTIFIKASI BOT FASTPAY
+
+kode booking: %s
+Pemesan: %s
+Email: %s
+Kereta: %s
+Harga: %s
+
+[CHECK APP FOR DETAILS]
+`, bookingCode, w.Passengers.CallerName, w.Passengers.CallerEmail, trainName, price)
+
+	return msg, nil
 }
 
 // StartKeepAlive starts a background routine to ping dashboard every 3 minutes

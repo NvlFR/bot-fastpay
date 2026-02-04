@@ -28,9 +28,8 @@ func RunWorker(cfg flow.TaskConfig) {
 		}
 	}
 	
-	// Initializing...
 	// Load Cookie
-	cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
+	cookieBytes, _ := ioutil.ReadFile("logs/active_cookie.txt")
 	cookieStr := string(cookieBytes)
 	
 	acc := config.Account{Email: cfg.Email} 
@@ -102,7 +101,7 @@ func RunWorkerFromLoad(path string) {
 	fmt.Printf("Timer: %s\n", state.TargetTime)
 	
 	// Initialize
-	cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
+	cookieBytes, _ := ioutil.ReadFile("logs/active_cookie.txt")
 	acc := config.Account{Email: cfg.Email}
 	worker := flow.NewWorker(1, acc, cfg)
 	worker.SetCookie(string(cookieBytes))

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,13 @@ func PromptStringOptional(label string) string {
 	s := getScanner()
 	s.Scan()
 	return strings.TrimSpace(s.Text())
+}
+
+// PromptEnter waits for user to press Enter
+func PromptEnter(label string) {
+	fmt.Printf("%s%s", utils.ColorWhite, label)
+	s := getScanner()
+	s.Scan()
 }
 
 // PromptInt asks for a number
@@ -102,14 +110,14 @@ func PromptDateFuture(label string) string {
 	}
 }
 
-// PromptUniqueWorkerName ensures no worker with this name exists
+// PromptUniqueWorkerName ensures no worker with this name exists in plans/ directory
 func PromptUniqueWorkerName(label string) string {
 	for {
 		name := PromptString(label)
-		filename := fmt.Sprintf("worker_%s.json", name)
+		filename := filepath.Join("plans", fmt.Sprintf("worker_%s.json", name))
 		
 		if _, err := os.Stat(filename); err == nil {
-			fmt.Printf("%sError: Worker dengan nama '%s' sudah ada! Gunakan nama lain.%s\n", utils.ColorRed, name, utils.ColorReset)
+			fmt.Printf("%sError: Worker dengan nama '%s' sudah ada di folder plans/! Gunakan nama lain.%s\n", utils.ColorRed, name, utils.ColorReset)
 			continue
 		}
 		return name

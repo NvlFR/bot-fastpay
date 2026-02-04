@@ -12,11 +12,29 @@ type WarData struct {
 	Date        string `json:"date"`
 	Name        string `json:"name"`
 	NIK         string `json:"nik"`
+	
+	// New Targeting Logic
+	Mode    string      `json:"mode"` // "ID" or "FILTER"
+	Filter  TrainFilter `json:"filter"`
+}
+
+type TrainFilter struct {
+	TrainNameKeyword string `json:"train_name_keyword"`
+	// TrainCode removed as per user request
+	Class    string `json:"class"`
+	Subclass string `json:"subclass"`
+	
+	MinTime string `json:"min_time"`
+	MaxTime string `json:"max_time"`
+	
+	MinPrice int `json:"min_price"`
+	MaxPrice int `json:"max_price"`
 }
 
 type WarWorker struct {
 	WorkerName string    `json:"worker_name"`
 	TargetTime string    `json:"target_time"` // hh:mm:ss
+	SpamInterval int     `json:"spam_interval"` // milliseconds
 	Data       []WarData `json:"data"`
 	Completed  bool      `json:"completed"`
 	Log        string    `json:"log"`

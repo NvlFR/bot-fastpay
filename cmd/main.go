@@ -33,6 +33,7 @@ func main() {
 	
 	loadPath := flag.String("load", "", "Load worker config from JSON")
 	warPath := flag.String("war", "", "Load war config from JSON")
+	phone := flag.String("phone", "", "Active Account Phone Number")
 
 	flag.Parse()
 
@@ -40,7 +41,21 @@ func main() {
 		// Run Worker Mode
 		accounts, _ := config.LoadAccounts("accounts.json")
 		var activeAccount config.Account
-		if len(accounts) > 0 { activeAccount = accounts[0] } // Fallback to first
+		
+		// Find Account by Phone
+		foundAcc := false
+		if *phone != "" {
+			for _, acc := range accounts {
+				if acc.PhoneNumber == *phone {
+					activeAccount = acc
+					foundAcc = true
+					break
+				}
+			}
+		}
+		
+		// Fallback
+		if !foundAcc && len(accounts) > 0 { activeAccount = accounts[0] }
 
 		if *warPath != "" {
 			ui.RunWarFromLoad(*warPath, activeAccount)

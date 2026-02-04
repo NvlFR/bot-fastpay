@@ -84,8 +84,9 @@ func (w *Worker) performLogin(retry int) error {
 
 	// Case 33 OR 01: OTP Required
 	if rc == "33" || rc == "01" {
+		enc, _ := parsed["enc"].(string)
 		utils.Eco(fmt.Sprintf("[%d] OTP Required (RC=%s). Msg: %s\n", w.TaskID, rc, desc), 5*time.Millisecond)
-		return w.handleOtpFlow()
+		return w.handleOtpFlow(enc)
 	}
 
 	// Case 423: Limit?
@@ -96,25 +97,37 @@ func (w *Worker) performLogin(retry int) error {
 	return fmt.Errorf("login failed: [%s] %s", rc, desc)
 }
 
-func (w *Worker) handleOtpFlow() error {
+func (w *Worker) handleOtpFlow(enc string) error {
 	// 1. Select Method (Default WA)
-	// In a real bot, we might ask user. Here we default to WA.
 	via := "wa"
 	
-	fmt.Printf("[%d] Requesting OTP via %s...\n", w.TaskID, via)
+	fmt.Printf("[%d] Requesting OTP via %s (Enc: %s)...\n", w.TaskID, via, enc[:10]+"...")
 	
 	// POST /main/request_otp_wa
 	endpoint := fmt.Sprintf("%s/main/request_otp_%s", Host, via)
 	headers := w.Headers(true, "", "")
 	
-	res, err := w.Client.Request("POST", endpoint, headers, nil)
+	data := url.Values{}
+	data.Set("outlet", w.Account.PhoneNumber)
+	data.Set("enc", enc)
+	
+	res, err := w.Client.Request("POST", endpoint, headers, []byte(data.Encode()))
 	if err != nil {
 		return fmt.Errorf("failed to send otp: %v", err)
 	}
 	
 	// Check response from Send OTP
-	// Usually returns JSON
 	fmt.Printf("[%d] OTP Request Response: %s\n", w.TaskID, res)
+	
+	// Check RC
+	if strings.Contains(res, `"response_code":"2"`) || strings.Contains(res, `"rc":"2"`) || strings.Contains(res, `"rc":"02"`) {
+		fmt.Printf(" [WARN] WA Failed (RC=2). Trying SMS...\n")
+		// Fallback SMS
+		via = "sms"
+		endpoint = fmt.Sprintf("%s/main/request_otp_%s", Host, via)
+		res, _ = w.Client.Request("POST", endpoint, headers, []byte(data.Encode()))
+		fmt.Printf("[%d] OTP SMS Response: %s\n", w.TaskID, res)
+	}
 
 	// 2. Prompt User for OTP
 	fmt.Printf("[%d] Enter OTP (Check WhatsApp): ", w.TaskID)
@@ -129,11 +142,11 @@ func (w *Worker) handleOtpFlow() error {
 	// POST /main/confirm_key
 	// data: key, via
 	endpointConfirm := Host + "/main/confirm_key"
-	data := url.Values{}
-	data.Set("key", otpKey)
-	data.Set("via", via)
+	confirmData := url.Values{}
+	confirmData.Set("key", otpKey)
+	confirmData.Set("via", via)
 	
-	resConfirm, err := w.Client.Request("POST", endpointConfirm, headers, []byte(data.Encode()))
+	resConfirm, err := w.Client.Request("POST", endpointConfirm, headers, []byte(confirmData.Encode()))
 	if err != nil {
 		return fmt.Errorf("confirm_key error: %v", err)
 	}
@@ -186,7 +199,7 @@ func (w *Worker) saveCookieToDisk() {
 	
 	if len(cookieStrs) > 0 {
 		fullCookie := strings.Join(cookieStrs, "; ")
-		ioutil.WriteFile("active_cookie.txt", []byte(fullCookie), 0644)
+		ioutil.WriteFile("logs/active_cookie.txt", []byte(fullCookie), 0644)
 	}
 }
 
@@ -323,8 +336,8 @@ func (w *Worker) VisitDashboard() error {
 	html := sb.String()
 
 	if strings.Contains(html, "mode kunci otomatis") || strings.Contains(html, "halaman reservasi Anda akan terkunci") {
-		fmt.Printf("[WARN] Dashboard Access: SESSION LOCKED! Saving dump to dashboard_lock_dump.html\n")
-		ioutil.WriteFile("dashboard_lock_dump.html", []byte(html), 0644)
+		fmt.Printf("[WARN] Dashboard Access: SESSION LOCKED! Saving dump to logs/dashboard_lock_dump.html\n")
+		ioutil.WriteFile("logs/dashboard_lock_dump.html", []byte(html), 0644)
 		// Optional: We can return error to trigger re-bridge if the caller handles it
 		return fmt.Errorf("dashboard locked")
 	}
