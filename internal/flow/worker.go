@@ -505,6 +505,10 @@ func (w *Worker) SelectTrain(index int) (string, error) {
 	// Save for debugging
 	os.WriteFile("last_booking_page.html", []byte(bookingPageHTML), 0644)
 	
+	// Try to find the token used for this request.
+	// We extract it from `data` which we set earlier
+	// tokenUsed := data.Get("enkripsi") // Reverted
+
 	if strings.Contains(bookingPageHTML, "Data Penumpang") {
 		return bookingPageHTML, nil
 	}
@@ -531,6 +535,12 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	matches := reHidden.FindAllStringSubmatch(bookingPageHTML, -1)
 	for _, m := range matches {
 		data.Set(m[1], m[2])
+	}
+
+	// Capture Initial Enkripsi (Fallback)
+	initialEnkripsi := data.Get("enkripsi")
+	if initialEnkripsi != "" {
+		fmt.Printf("[DEBUG] Captured Initial Enkripsi (Len: %d): %s...\n", len(initialEnkripsi), initialEnkripsi[:10])
 	}
 	
 	// Fill Passenger Data (Adult 1..N)
@@ -588,24 +598,72 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	fmt.Println("[INFO] Confirming Booking (Payment Async)...")
 	
 	// Extract inputs from Review Page for payment_async
-	paymentData := url.Values{}
-	matchesReview := reHidden.FindAllStringSubmatch(reviewPageHTML, -1)
+	scrapedData := url.Values{}
+	
+	// Robust Regex to handle mixed quotes and attributes
+	reHiddenRobust := regexp.MustCompile(`<input[^>]*type=["']?hidden["']?[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["'][^>]*>`)
+	matchesReview := reHiddenRobust.FindAllStringSubmatch(reviewPageHTML, -1)
 	for _, m := range matchesReview {
-		paymentData.Set(m[1], m[2])
+		scrapedData.Set(m[1], m[2])
+	}
+	// utils.Eco(fmt.Sprintf("[DEBUG] Extracted %d hidden fields\n", len(matchesReview)), 0)
+	
+	// FALLBACK: If enkripsi is empty, use initialEnkripsi OR lastToken (Ultimate Fallback)
+	// DELETED Fallback: We are implementing Whitelist filtering instead.
+	
+	// PAYLOAD WHITELIST (Match Browser Exact)
+	// Browser: do_submit_action()
+	whitelistKeys := []string{
+		"data_url_get_enkrip",
+		"txt_departure_date",
+		"txt_departure_time",
+		"txt_arrival_time",
+		"txt_origination_name",
+		"txt_destination_name",
+		"txt_origination",
+		"txt_destination_booking",
+		"txt_train_name",
+		"txt_train_class",
+		"txt_kode_booking",
+		"txt_nama_penumpang",
+		"txt_hp_penumpang",
+		"txt_id_penumpang",
+		"txt_tgl_lahir_penumpang",
+		"txt_total_penumpang_dewasa",
+		"txt_kelas_penumpang",
+		"txt_gerbong_penumpang",
+		"txt_nama_penumpang_bayi",
+		"txt_nama_kursi_penumpang",
+		"txt_normal_sales",
+		"txt_extra_fee",
+		"txt_discount",
+		"txt_total_sales",
+		"txt_reff_id",
+		"txt_nama_pemesan",
+		"txt_hp_pemesan",
+		"txt_email_pemesan",
+	}
+
+	paymentData := url.Values{}
+	for _, key := range whitelistKeys {
+		val := scrapedData.Get(key)
+		paymentData.Set(key, val)
 	}
 	
-	// Ensure data_url_get_enkrip is present (sometimes field name differs in HTML vs JS)
-	// In the HTML it is class="data_url_get_enkrip" value="..."
-	// We need to robustly extract it.
-	reEnkrip := regexp.MustCompile(`class="data_url_get_enkrip"[^>]*value="([^"]*)"`) // simplified
-	matchEnkrip := reEnkrip.FindStringSubmatch(reviewPageHTML)
-	if len(matchEnkrip) > 1 {
-		paymentData.Set("data_url_get_enkrip", matchEnkrip[1]) // Override just in case
-	}
+	// Log keys for verification
+	var keys []string
+	for k := range paymentData { keys = append(keys, k) }
+	fmt.Printf("[DEBUG] Payment Async Keys (%d): %v\n", len(keys), keys)
+
+	// REMOVED: Enkripsi Check & Refresh Logic (Not needed for payment_async)
 	
+	// SLEEP to avoid WAF
+	time.Sleep(1 * time.Second)
+
 	// POST to payment_async
 	asyncAction := BookingHost + "/kereta/payment_async"
 	reqAsync, _ := http.NewRequest("POST", asyncAction, strings.NewReader(paymentData.Encode()))
+
 	reqAsync.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqAsync.Header.Set("Referer", BookingHost + "/index.php/kereta/review_booking_kereta")
 	reqAsync.Header.Set("X-Requested-With", "XMLHttpRequest")
@@ -620,7 +678,9 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	
 	var asyncResp PaymentAsyncResponse
 	if err := json.Unmarshal(asyncBody, &asyncResp); err != nil {
-		return "", fmt.Errorf("failed to parse payment_async json: %v", err)
+		bodySnippet := string(asyncBody)
+		if len(bodySnippet) > 200 { bodySnippet = bodySnippet[:200] }
+		return "", fmt.Errorf("failed to parse pay_async json: %v | Resp: %s", err, bodySnippet)
 	}
 	
 	// Check RC

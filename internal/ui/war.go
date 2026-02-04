@@ -4,6 +4,7 @@ import (
 	"bot_kai/internal/config"
 	"bot_kai/internal/flow"
 	"bot_kai/pkg/utils"
+	"encoding/json"
 	"fmt"
 	"io/ioutil"
 	"os"
@@ -191,9 +192,20 @@ func RunWarFromLoad(path string, activeAccount config.Account) {
 	w := flow.NewWorker(0, activeAccount, flow.TaskConfig{})
 	
 	// Ensure logged in / has cookie
-	cookieBytes, _ := ioutil.ReadFile("logs/active_cookie.txt")
-	if len(cookieBytes) > 0 {
-		w.SetCookie(strings.TrimSpace(string(cookieBytes)))
+	sessionBytes, err := ioutil.ReadFile("logs/active_session.json")
+	if err == nil && len(sessionBytes) > 0 {
+		var sessionData map[string]string
+		if err := json.Unmarshal(sessionBytes, &sessionData); err == nil {
+			cookieStr := sessionData["cookie"]
+			uaStr := sessionData["ua"]
+			
+			w.SetCookie(cookieStr)
+			if uaStr != "" { w.UserAgent = uaStr }
+		} else {
+             // Fallback for transition or corruption
+			fmt.Println("[WAR] Failed to parse active_session.json")
+			return
+		}
 	} else {
 		fmt.Println("[WAR] No active session found. Please login from master window first.")
 		return

@@ -76,6 +76,7 @@ func (w *Worker) RunWar(war config.WarWorker) {
 
 			// Init Loop Vars
 			var bookingPageHTML string
+
 			found := false
 			
 			log(fmt.Sprintf("Sniper active. Target: %s -> %s (%s)", originVal, destVal, data.Date))
@@ -142,12 +143,20 @@ func (w *Worker) RunWar(war config.WarWorker) {
 							}
 						}
 						
+
 						page, err := searchW.SelectTrain(resIdx)
+						// token = t // Removed
 						if err != nil {
 							log(fmt.Sprintf("Select failed: %v", err))
 							continue
 						}
 						bookingPageHTML = page
+						// Store token temporarily in data structure or closure?
+						// Since we are inside loop, we can store it in a variable outside loop if needed,
+						// BUT `Book` is called OUTSIDE this inner loop?
+						// Wait, `found = true` breaks the inner loop.
+						// We need to store `token` in a variable accessible by `Book` call.
+						// Define `var token string` before loop.
 						data.TrainID = tNo 
 						found = true
 						break
@@ -193,7 +202,7 @@ func (w *Worker) RunWar(war config.WarWorker) {
 				CallerPhone: utils.RandomPhone(),
 			}
 
-			code, err := w.Book(bookingPageHTML, pax) 
+			code, err := searchW.Book(bookingPageHTML, pax) 
 			
 			if err != nil {
 				log(fmt.Sprintf("BOOKING FAILED: %v", err))
@@ -261,7 +270,7 @@ func matchesFilter(item map[string]interface{}, f config.TrainFilter) bool {
 	if f.Subclass != "" {
 		itemSubclass := strings.ToUpper(fmt.Sprintf("%v", item["subclass"]))
 		if itemSubclass != f.Subclass {
-			fmt.Printf("[FILTER] Subclass Mismatch: '%s' vs '%s'\n", itemSubclass, f.Subclass)
+			// fmt.Printf("[FILTER] Subclass Mismatch: '%s' vs '%s'\n", itemSubclass, f.Subclass)
 			return false
 		}
 	}

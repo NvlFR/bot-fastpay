@@ -174,7 +174,7 @@ func (w *Worker) Signout(csrf string) {
 	w.Client.Request("GET", endpoint, headers, nil)
 }
 
-// Helper to save cookie
+// Helper to save session
 func (w *Worker) saveCookieToDisk() {
 	var allCookies []*http.Cookie
 	
@@ -189,7 +189,6 @@ func (w *Worker) saveCookieToDisk() {
 	seen := make(map[string]bool)
 	
 	for _, c := range allCookies {
-		// Avoid duplicates if domains share cookies
 		key := c.Name + "=" + c.Value
 		if seen[key] { continue }
 		seen[key] = true
@@ -199,7 +198,21 @@ func (w *Worker) saveCookieToDisk() {
 	
 	if len(cookieStrs) > 0 {
 		fullCookie := strings.Join(cookieStrs, "; ")
-		ioutil.WriteFile("logs/active_cookie.txt", []byte(fullCookie), 0644)
+		
+		// Save as JSON with UA
+		sessionData := map[string]string{
+			"cookie": fullCookie,
+			"ua":     w.UserAgent,
+		}
+		jsonBytes, _ := json.Marshal(sessionData)
+		err := ioutil.WriteFile("logs/active_session.json", jsonBytes, 0644)
+		if err != nil {
+			fmt.Printf("[DEBUG] Failed to save active_session.json: %v\n", err)
+		} else {
+			fmt.Printf("[DEBUG] Session Saved! (%d cookies) to logs/active_session.json\n", len(cookieStrs))
+		}
+	} else {
+		fmt.Println("[DEBUG] Warning: No cookies found to save!")
 	}
 }
 

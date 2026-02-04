@@ -13,6 +13,7 @@ import (
 	"bot_kai/internal/config"
 	"bot_kai/internal/flow"
 	"bot_kai/pkg/utils"
+	"encoding/json"
 )
 
 var (
@@ -47,7 +48,7 @@ func RunManager() {
 			if PromptYN("Yakin ingin mereset SEMUA akun?") {
 				accounts = []config.Account{}
 				config.SaveAccounts(accountsFile, accounts)
-				os.Remove("active_cookie.txt")
+				os.Remove("logs/active_session.json")
 				fmt.Println("Semua akun berhasil direset.")
 			}
 			continue
@@ -69,22 +70,33 @@ func RunManager() {
 		} else if choice > 0 && choice <= len(accounts) {
 			activeAccount = &accounts[choice-1]
 			
-			// Check for existing session
-			cookieBytes, err := ioutil.ReadFile("logs/active_cookie.txt")
-			if err == nil && len(cookieBytes) > 0 {
-				cookieStr := string(cookieBytes) // Clean newline if needed
-				cookieStr = strings.TrimSpace(cookieStr)
-				
-				wCheck := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
-				wCheck.SetCookie(cookieStr)
-				
-				fmt.Printf("[%s] Checking existing session... ", utils.ColorYellow)
-				if err := wCheck.CheckSession(); err == nil {
-					fmt.Printf("%sValid! Resuming...%s\n", utils.ColorGreen, utils.ColorReset)
-					break
+			// Check for existing session (JSON)
+			fmt.Printf("[DEBUG] Checking for saved session in logs/active_session.json...\n")
+			sessionBytes, err := ioutil.ReadFile("logs/active_session.json")
+			if err == nil && len(sessionBytes) > 0 {
+				var sessionData map[string]string
+				if err := json.Unmarshal(sessionBytes, &sessionData); err == nil {
+					cookieStr := sessionData["cookie"]
+					uaStr := sessionData["ua"]
+					
+					fmt.Printf("[DEBUG] Found Saved Session! Cookie Len: %d | UA: %s\n", len(cookieStr), uaStr[:20]+"...")
+					
+					wCheck := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
+					wCheck.SetCookie(cookieStr)
+					if uaStr != "" { wCheck.UserAgent = uaStr } // Restore Persistent UA
+					
+					fmt.Printf("[%s] Checking existing session... ", utils.ColorYellow)
+					if err := wCheck.CheckSession(); err == nil {
+						fmt.Printf("%sValid! Resuming...%s\n", utils.ColorGreen, utils.ColorReset)
+						break
+					} else {
+						fmt.Printf("%sExpired/Invalid (%v). Re-login...%s\n", utils.ColorRed, err, utils.ColorReset)
+					}
 				} else {
-					fmt.Printf("%sExpired/Invalid (%v). Re-login...%s\n", utils.ColorRed, err, utils.ColorReset)
+					fmt.Printf("[DEBUG] Failed to parse session JSON: %v\n", err)
 				}
+			} else {
+				fmt.Printf("[DEBUG] No saved session found (Err: %v, Len: %d)\n", err, len(sessionBytes))
 			}
 
 			// LOGIN LOGIC (Fallback)
@@ -127,7 +139,7 @@ func RunManager() {
 			ioutil.WriteFile("logs/logout.lock", []byte("shutdown"), 0644)
 			time.Sleep(3 * time.Second)
 			os.Remove("logs/logout.lock")
-			os.Remove("logs/active_cookie.txt") // Clear session
+			os.Remove("logs/active_session.json") // Clear session
 			fmt.Println("Berhasil Logout. Tabs closed.")
 			os.Exit(0)
 		case "t":

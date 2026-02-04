@@ -1,0 +1,1518 @@
+	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<!-- Meta, title, CSS, favicons, etc. -->
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fastpay</title>
+<link rel="shortcut icon" href="https://www.fastpay.co.id/assets/images/ico/icon.jpg" /> 
+
+<!-- Bootstrap -->
+<link href="https://tiket-fastpay.bmsecure.id/assets/vendors/bootstrap/dist/css/bootstrap.min.css" rel="stylesheet">
+<!-- Font Awesome -->
+<link href="https://tiket-fastpay.bmsecure.id/assets/vendors/font-awesome/css/font-awesome.min.css" rel="stylesheet">
+<!-- NProgress -->
+<link href="https://tiket-fastpay.bmsecure.id/assets/vendors/nprogress/nprogress.css" rel="stylesheet">
+<!-- Ion.RangeSlider -->
+<link href="https://tiket-fastpay.bmsecure.id/assets/vendors/normalize-css/normalize.css" rel="stylesheet">
+<!-- datepicker -->
+<link href="https://tiket-fastpay.bmsecure.id/assets/css/jquery.datePicker.css" rel="stylesheet">  
+<link href="https://tiket-fastpay.bmsecure.id/assets/css/timepicker.css" rel="stylesheet">  
+<!-- Select2 -->
+<link href="https://tiket-fastpay.bmsecure.id/assets/vendors/select2/dist/css/select2.min.css" rel="stylesheet">   
+<!-- Custom Theme Style -->
+<link href="https://tiket-fastpay.bmsecure.id/assets/build/css/custom.css?v=6" rel="stylesheet">   
+<link href="https://tiket-fastpay.bmsecure.id/assets/build/css/custom2018.css?v=7.2" rel="stylesheet">    
+
+<link href="https://tiket-fastpay.bmsecure.id/assets/css/jquery-ui.css" rel="stylesheet">
+
+<!-- Tiket DLU CSS -->
+<link href="https://tiket-fastpay.bmsecure.id/assets/css/tiket-kapal-dlu.css" rel="stylesheet">
+<link href="https://tiket-fastpay.bmsecure.id/assets/css/tiket-kapal-feri.css?v=1.0.0" rel="stylesheet">
+
+<script src="https://tiket-fastpay.bmsecure.id/assets/vendors/jquery/dist/jquery.js"></script>
+<script src="https://tiket-fastpay.bmsecure.id/assets/js/jquery-ui.js"></script>
+<!-- NProgress -->
+<script src="https://tiket-fastpay.bmsecure.id/assets/vendors/nprogress/nprogress.js"></script>
+
+<link href="https://tiket-fastpay.bmsecure.id/assets/css/mycustom.css?v=1" rel="stylesheet">  
+<link href="https://tiket-fastpay.bmsecure.id/assets/vendors/malihu-custom-scrollbar-plugin/jquery.mCustomScrollbar.min.css" rel="stylesheet"/>
+
+<script src="https://tiket-fastpay.bmsecure.id/assets/vendors/malihu-custom-scrollbar-plugin/jquery.mCustomScrollbar.concat.min.js"></script>
+<script src="https://tiket-fastpay.bmsecure.id/assets/js/jquery.timepicker.js"></script>
+<style>
+    /* .modal{display:none;position:fixed;z-index:1;padding-top:100px;left:0;top:0;width:100%;height:100%;}
+    .modal-content{background-color:#fefefe;margin:auto;padding:20px;border:1px solid #888;border-radius:5px;border-top:4px solid #1D8ECC}
+    .close{color:#aaa;float:right;font-size:28px;font-weight:700}
+    .close:focus,.close:hover{color:#000;text-decoration:none;cursor:pointer} */
+</style>
+
+
+<script type="text/javascript">
+    function findBootstrapEnvironment() {
+        var envs = ['xs', 'sm', 'md', 'lg'];
+
+        var $el = $('<div>');
+        $el.appendTo($('body'));
+
+        for (var i = envs.length - 1; i >= 0; i--) {
+            var env = envs[i];
+
+            $el.addClass('hidden-' + env);
+            if ($el.is(':hidden')) {
+                $el.remove();
+                return env;
+            }
+        }
+    }
+    function getDeviceView(module) {
+
+        var size = findBootstrapEnvironment();
+        var isMobile = false;
+        if (size == "xs") {
+            var a = "";
+            switch (module) {
+                case "train":
+                    a = "#frm_cari_jadwal_kereta";
+                    isMobile = true;
+                    break;
+                case "flight":
+                    a = "#submit_form_schedule";
+                    $('.ol-list').attr("style", "padding-left: 10px; padding-right: 10px; column-count: 1;")
+                    $('.div-list-origin').attr("style", "padding: 0px; width: unset !important; background: rgb(105, 210, 231); display: none; position:inherit;");
+                    $('.div-list-destination').attr("style", "padding: 0px; width: unset !important; background: rgb(105, 210, 231); display: none; position:inherit;");
+                    $('.x_content #search_city_from').removeClass("input-list-origin");
+                    $('.x_content #search_city_to').removeClass("input-list-destination");
+                    $('.x_content #search_city_from').attr("data-toggle", "modal");
+                    $('.x_content #search_city_from').attr("data-target", "#flight-origin");
+                    $('.x_content #search_city_to').attr("data-toggle", "modal");
+                    $('.x_content #search_city_to').attr("data-target", "#flight-destination");
+                    isMobile = true;
+                    break;
+                default:
+                    isMobile = true;
+                    break;
+                    
+
+            }
+            var address_page = $(a).attr('action');
+
+            $(a).attr('action', address_page + "?device=mobile");
+        }
+        if (size != "xs") {
+            var a = "";
+            switch (module) {
+                case "train":
+                    a = "#frm_cari_jadwal_kereta";
+                    isMobile = false;
+                    break;
+                case "flight":
+                    $('.x_content #search_city_from').addClass("input-list-origin");
+                    $('.x_content #search_city_to').addClass("input-list-destination");
+                    isMobile = false;
+                    break;
+                default:
+                    isMobile = false;
+                    break;
+
+            }
+        }
+        
+        return isMobile;
+    }
+    function goTo(id) {
+        
+        var elmnt = document.getElementById(id);
+        elmnt.scrollIntoView({ block: 'end',  behavior: 'smooth' });
+        $('.collapse').collapse('hide');
+    }
+    function loading(type){
+        switch (type){
+            case 1:
+            if (getDeviceView()){
+                $.blockUI({
+                    message: '<img  style="position:relative !important; width: 100%;"  id="img-spinner" src="https://tiket-fastpay.bmsecure.id/asset/images/spiner.gif" alt="Loading"/>', 
+                    overlayCSS: {
+                         backgroundColor: '#000',
+                        opacity: .5
+                    }
+                });
+            }else{
+                $.blockUI({
+                message: '<img  id="img-spinner" src="https://tiket-fastpay.bmsecure.id/static/fastravel/images/ajax_loader.gif" alt="Loading"/>', 
+                overlayCSS: {
+                     backgroundColor: '#000',
+                    opacity: .5
+                }
+            });
+            }
+            break;
+            default:
+                $.blockUI({
+                message: '<img style="position:relative !important width: 100%;"  id="img-spinner" src="https://tiket-fastpay.bmsecure.id/assets/images/loader-img.gif" alt="Loading"/>',
+                overlayCSS: {
+                    opacity: .1
+                }
+            });
+            break;
+        }
+        return;
+    }
+</script>
+<script type="text/javascript">
+    var data_url_get_enkrip = JSON.parse('[]');
+    function get_data_enkripsi(k, kode, submit_name)
+    {
+        if (k > 0)
+        {
+            $.ajax({
+                url: data_url_get_enkrip[k - 1].url_get_enkrip,
+                type: "GET",
+                success: function (msg)
+                {
+                    data_url_get_enkrip[k - 1].enkripsi = msg;
+                    get_data_enkripsi(k - 1, kode, submit_name);
+                },
+                error: function (msg)
+                {
+                    data_url_get_enkrip[k - 1].enkripsi = "";
+                    get_data_enkripsi(k - 1, kode, submit_name);
+                }
+            });
+        } else
+        {
+            if (kode != "")
+            {
+                kode = "_" + kode;
+            }
+            //alert(data_url_get_enkrip + kode);
+            //alert(JSON.stringify(data_url_get_enkrip));
+            //console.log(JSON.stringify(data_url_get_enkrip));
+            $("#data_url_get_enkrip" + kode).val(JSON.stringify(data_url_get_enkrip));
+            $('#' + submit_name).submit();
+        }
+    }
+</script>
+</head>
+<body class="nav-md">
+    <div class="is-loading"></div>
+    <div class="container body">
+        <div class="main_container">        
+            <div class="col-md-3 left_col">
+    <div class="left_col">
+
+        <div class="navbar nav_title" style="border: 0;background: #22A7F0;">
+          <!--<a href="<?//php echo base_url('home')?>" class="site_title"><i class="fa fa-paw"></i> <span>Fastravel.co.id</span></a>-->
+            <a href="https://tiket-fastpay.bmsecure.id/" class="site_title">
+                                    <img src="https://www.fastpay.co.id/assets/images/logo-fastpay/fastpay.png" style="width: 76%;margin-left: 12px;padding: 0 15px;">
+                            </a>
+        </div>
+        <div class = "clearfix"></div>
+        <!--
+        servername
+        tiket-fastpay.bmsecure.id         -->
+                <div id="sidebar-menu" class="main_menu_side hidden-print main_menu">
+            <div class="menu_section">
+                <h3><br>Menu</h3>
+                <ul class="nav side-menu">
+                    <li id="menuinfo"><a href="https://tiket-fastpay.bmsecure.id/info"><i class="fa fa-info-circle"></i> Info & Promo </a></li>
+                    <li id="menuhome" ><a href="https://tiket-fastpay.bmsecure.id/pesawat"><i class="fa fa-plane"></i> Pesawat </a></li>
+                    <li id="menukereta"><a href="https://tiket-fastpay.bmsecure.id/kereta"><i class="fa fa-train"></i> Kereta Api </a></li>
+                    <li id="menukeretamasal" style="display:none;"><a href="https://tiket-fastpay.bmsecure.id/kereta_async"><i class="fa fa-train"></i> Kereta Api Masal </a></li>
+                    <li id="menupelni"><a href="https://tiket-fastpay.bmsecure.id/kapal"><i class="fa fa-ship"></i> Kapal Laut-PELNI </a></li>
+                    <li id="menudlu"><a><i class="fa fa fa-ship"></i> Kapal Laut - DLU <span class="fa fa-chevron-down"></span></a>
+                        <ul class="nav child_menu">
+                            <li id="menudlupesan"><a href="https://tiket-fastpay.bmsecure.id/kapal_dlu">Pesan Tiket</a></li>
+                            <li id="menudludaftar"><a href="https://tiket-fastpay.bmsecure.id/kapal_dlu/daftar_pesanan">Booking Saya</a></li>
+                        </ul>
+                    </li>
+                    <li id="menuasdp"><a><i class="fa fa fa-ship"></i> Kapal Feri <span class="fa fa-chevron-down"></span></a>
+                        <ul class="nav child_menu">
+                            <li id="menuasdppesan"><a href="https://tiket-fastpay.bmsecure.id/kapal_feri">Pesan Tiket</a></li>
+                            <li id="menuasdpdaftar"><a href="https://tiket-fastpay.bmsecure.id/kapal_feri/daftar_pesanan">Booking Saya</a></li>
+                        </ul>
+                    </li> 
+                    <!--li id="menutravel"><a href="https://tiket-fastpay.bmsecure.id/travel"><i class="fa fa-bus"></i> Travel </a></li>-->
+                    <!--<li id="menubus"><a href="https://tiket-fastpay.bmsecure.id/bus"><i class="fa fa-bus"></i> Bus </a></li> -->
+                    <li id="menurailink" style="display: none;"><a href="https://tiket-fastpay.bmsecure.id/railink"><i class="fa fa-train"></i> Railink </a></li>
+                    <li id="menupaymentgateway"><a><i class="fa fa fa-ticket"></i> Pembayaran Booking Online <span class="fa fa-chevron-down"></span></a>
+                        <ul class="nav child_menu">
+                            <!--<li id="menupembayarankaionline"><a href="#">Tiket KAI Online, </a></li>-->
+                            <li id="menupembayaranpelni"><a href="https://tiket-fastpay.bmsecure.id/kapal/check_code_booking">Tiket Pelni</a></li>
+                            <li id="menupembayarankereta"><a href="https://tiket-fastpay.bmsecure.id/kereta/cek_online_kereta">Tiket Kereta</a></li>
+                        </ul>
+                    </li>         
+                    <li id="menulaporans"><a href="https://tiket-fastpay.bmsecure.id/pax"><i class="fa fa-users"></i>Data Penumpang</a></li>           
+                    <li id="menupaymentgateway"><a href="https://tiket-fastpay.bmsecure.id/admin/deposit"><i class="fa fa-money"></i>Deposit</a></li>
+                    <li id="menulaporan"><a><i class="fa fa fa-list-ul"></i> Laporan <span class="fa fa-chevron-down"></span></a>
+                        <ul class="nav child_menu">
+                            <li id="transaksi"><a href="https://tiket-fastpay.bmsecure.id/laporan/transaksi">Transaksi All</a></li>
+                            <li id="komisitiketpesawat"><a href="https://tiket-fastpay.bmsecure.id/pesawat/komisi_pesawat">Komisi Tiket Pesawat</a></li>
+                            <li id="mutasisaldo"><a href="https://tiket-fastpay.bmsecure.id/laporan/mutasi_saldo">Mutasi Saldo</a></li>
+                            <li id="bonusdankomisi"><a href="https://tiket-fastpay.bmsecure.id/laporan/bonus_dan_komisi" style="display: none;">Bonus & Komisi</a></li>
+                            <li id="resumetransaksi"><a href="https://tiket-fastpay.bmsecure.id/laporan/resume_transaksi">Resume Transaksi</a></li>
+                        </ul>
+                    </li>
+                    <li id="menuadmin"><a><i class="fa fa-cog"></i> Admin <span class="fa fa-chevron-down"></span></a>
+                        <ul class="nav child_menu">
+                            <li id="menucek-kode-booking"><a href="https://tiket-fastpay.bmsecure.id/pesawat/check_code_booking">Cek Kode Booking Pesawat</a></li>
+                            <li id="menucek-kode-booking"><a href="https://tiket-fastpay.bmsecure.id/kereta/check_code_booking">Cek Kode Booking Kereta</a></li>  
+                            <li id="menucetak-ulang"><a href="https://tiket-fastpay.bmsecure.id/admin/cetak_ulang">Cetak Ulang</a></li>
+                            <li id="menusetting-fee-pesawat"><a href="https://tiket-fastpay.bmsecure.id/pesawat/fee">Setting Fee Pesawat</a></li>
+                            <li id="menurefund-pesawat"><a href="https://tiket-fastpay.bmsecure.id/pesawat/refund_pesawat">Refund Pesawat</a></li>
+                            <!--      <li id="menuinfo-promo"><a href="#">Informasi Promo</a></li>
+                                    <li id="menusyarat-ketentuan"><a href="#">Syarat & Ketentuan</a></li>        -->      
+                        </ul> 
+                    </li>
+                    <li id="menupelni" class="visible-xs"><a  href="https://support.fastpay.co.id:4434/phplive/phplive.php?d=0&amp;onpage=livechatimagelink&amp;title=Live+Chat+Image+Link" target="_blank" data-toggle="tooltip"><i class="fa fa-phone" data-original-title="Live Chat"></i> Bantuan</a></li>                    
+                    <li id="menupelni" class="visible-xs visible-sm"><a href="https://tiket-fastpay.bmsecure.id/admin/signout"><i class="fa fa fa-sign-out"></i> LOGOUT </a></li>
+                </ul>
+            </div>
+        </div>
+        <!-- /sidebar menu -->
+
+    </div>
+</div>
+<style>
+    .mCSB_dragger_bar{background: orange !important;width: 6px !important;}
+    .nav.side-menu > li.current-page, .nav.side-menu > li.active {
+        border-right: 5px solid #22A7F0;
+    }
+    .umroh-icon {
+        background:url('https://tiket-fastpay.bmsecure.id/assets/images/umroh.png')  center no-repeat;
+        height: 16px;
+        opacity: 0.8 !important;
+        position: relative;
+        top: 3px;
+    }
+    .site_title{height: 60px;background: white !important;padding-top: 11px;border-bottom: 1px solid #D1DAE4;}
+    li#menulaporans.current-page .fa {
+        color: white;
+        border: 2px solid white;
+    }
+    li#menulaporans .fa {
+        color: orange;
+        border: 2px solid orange;
+        padding: 2px;
+        margin-right: 6px;
+        border-radius: 5px;
+    }
+</style>
+<script type="text/javascript">
+    function do_init_umrah() {
+        jQuery.blockUI({message: '<h4>Inisialisasi Data Umrah </h4><br><img id="img-spinner" src="https://tiket-fastpay.bmsecure.id/static/fastravel/images/ajax_loader.gif" alt="Loading"/><br><br>', overlayCSS: {opacity: .0}});
+//        console.log("");
+        var token_umrah_empty = "1";
+//        console.log(token_umrah_empty);
+        var environment = 'production';
+        if (token_umrah_empty == "1") {
+            if (environment == 'development' || environment == 'sa_fastravel' || environment === 'production') {
+                var data_to_post = {};
+                set_umrah_token(data_to_post);
+            } else {
+                fill_data_enkripsi_umrah(data_url_get_enkrip.length);
+            }
+        }
+    }
+    function fill_data_enkripsi_umrah(k) {
+        if (k > 0) {
+            $.ajax({
+                url: data_url_get_enkrip[k - 1].url_get_enkrip,
+                type: "POST",
+                success: function (msg) {
+                    data_url_get_enkrip[k - 1].enkripsi = msg;
+                    fill_data_enkripsi_umrah(k - 1);
+                },
+                error: function (msg) {
+                    data_url_get_enkrip[k - 1].enkripsi = "";
+                    fill_data_enkripsi_umrah(k - 1);
+                }
+            });
+        } else {
+            var data_to_post = {
+                'data_url_get_enkrip': JSON.stringify(data_url_get_enkrip)
+            }
+            set_umrah_token(data_to_post);
+        }
+    }
+    function set_umrah_token(post_data) {
+        $.ajax({
+            url: "https://tiket-fastpay.bmsecure.id/index.php/umrah/set_umrah_token",
+            type: "POST",
+            data: post_data,
+            success: function (msg) {
+//                $.unblockUI();
+                location.href = "https://tiket-fastpay.bmsecure.id/index.php/umrah/cari";
+            },
+            error: function (msg) {
+                $.unblockUI();
+            }
+        });
+    }
+</script>
+        
+            <!-- top navigation -->
+
+<nav class="top_nav">
+    <div class="container-fluid">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed none" data-toggle="collapse" data-target="#bs-example-navbar-collapse-1" aria-expanded="false"> <span class="sr-only">Toggle navigation</span> <span class="icon-bar"></span> <span class="icon-bar"></span> <span class="icon-bar"></span> </button> 
+            <div class="nav toggle hidden-xs hidden-sm">
+                <a id="menu_toggle" class=""><i class="white fa fa-bars"></i></a>
+                
+
+            </div>
+            <div class="nav toggle visible-xs visible-sm">
+                
+                <a id="" class="" data-keyboard="true" data-backdrop="static" data-toggle="modal" data-target="#FTModal" ><i class="white fa fa-bars"></i></a>
+
+            </div>
+            
+            <p class="navbar-text">
+                <i class="fa fa-user"></i> FA129733 | Saldo <b>Rp.6.010                            </p>
+        </div>
+        <div class="navbar-collapse collapse hidden-xs" id="bs-example-navbar-collapse-1" aria-expanded="false" style="height: 1px;">
+
+            <ul class="nav navbar-nav">
+                <li><a href="https://tiket-fastpay.bmsecure.id/pesawat/check_code_booking" class="btn btn-default btn-md btn-rounded" style="margin-left:49px;" data-toggle="tooltip" data-placement="bottom" title="" data-original-title="Cek Kode Booking Pesawat"> <i class="fa fa-plane blue"></i></a></li>
+                <li><a href="https://tiket-fastpay.bmsecure.id/kereta/check_code_booking" class="btn btn-default btn-md btn-rounded" data-toggle="tooltip" data-placement="bottom" title="" data-original-title="Cek Kode Booking Kereta"> <i class="fa fa-train blue"></i></a></li>
+                <li><a href="https://tiket-fastpay.bmsecure.id/admin/cetak_ulang" class="btn btn-default btn-md btn-rounded" data-toggle="tooltip" data-placement="bottom" title="" data-original-title="Cetak Ulang"> <i class="fa fa-print blue"></i></a></li>
+                <li><a href="https://lc-fastpay.fastpay.co.id/phplive/phplive.php" target="_blank" data-toggle="tooltip" class="btn btn-default btn-md btn-rounded livechat" data-placement="bottom" title="" data-original-title="Live Chat">Bantuan</a></li>
+                <li>
+                </li>
+            </ul>
+            <ul class="nav navbar-nav pull-right  hidden-xs hidden-sm" style="display: inline-flex;">
+                <!-- data-original-title="Tambahkan Komisi Tiket Pesawat anda disini, Komisi tambahan 100% jadi milik anda" -->
+                <li><a href="https://tiket-fastpay.bmsecure.id/pesawat/fee" class="btn btn-default btn-md btn-rounded livechat fee_flight" style="color:#fff !important" data-toggle="tooltip" data-placement="bottom" title="" >Setting Fee Pesawat <img class="wd_icon" src="https://tiket-fastpay.bmsecure.id//assets/images/fee_button.png"/></a></li>
+                <li id="currTime" class="time_lapse">Waktu login anda <br><strong>60 Menit 0 Detik</strong></li>
+                <li style="clear:both;"><a href="https://tiket-fastpay.bmsecure.id/admin/signout" class="btn btn-default btn-md btn-rounded" data-toggle="tooltip" data-placement="bottom" title="" data-original-title="Keluar"> <i class="fa fa fa-sign-out blue"></i></a></li>
+            </ul>
+        </div>
+    </div>
+    
+
+</nav>
+<!-- /top navigation -->
+<style>
+        .welcometext {
+            margin-left: 30px !important;
+        }
+</style>
+<style>
+    .force-none{
+        display: none !important;
+        visibility: hidden;
+    }
+    .time_lapse{
+        margin-top: 3px;
+        margin-left: 25px;
+    }
+    /*START CREATED BY TEAM SBF*/
+    .navbar-nav{
+        padding: 0 5px 0 10px;
+        margin-top: 5px;
+    }
+    .navbar-toggle .icon-bar{
+        background: #fff;
+    }
+    .x_title h2 {
+        margin: 5px 0 6px;
+        float: left;
+        display: block;
+        text-overflow: ellipsis;
+        overflow: visible;
+        white-space: nowrap; 
+    }
+    .fee_flight{
+        background: #fda82c;
+        border-radius: 32px;
+    }
+    .fee_flight:hover{
+        background: #ffb343 !important;
+    }
+    .wd_icon{
+        width: 20%
+    }
+   
+    @media (min-width: 768px){
+        p.navbar-text{
+            margin-top: 18px;
+            font-size: 15px;
+                            margin-left: 12%;
+                    }
+    }
+   
+    @media only screen and (min-width: 320px) and (max-width: 479px){
+        p.navbar-text.navbar-footer{
+            font-size: 16px;
+            text-align: right;
+            font-weight:200;
+            margin: 0;
+        }
+        p.navbar-text{
+            font-size: 16px;
+            font-weight: bold;
+            margin-top: 18px;
+            text-align: right;
+            margin-right: 15px;
+        }
+    }
+
+    @media only screen and (min-width: 480px) and (max-width: 767px){
+        p.navbar-text.navbar-footer{
+            font-size: 16px;
+            text-align: right;
+            font-weight:200;
+            margin: 0;
+        }
+        p.navbar-text{
+            font-size: 16px;
+            font-weight: bold;
+            margin-top: 18px;
+            text-align: right;
+            margin-right: 15px;
+        }
+    }
+
+    @media only screen and (min-width: 768px) and (max-width: 991px){
+       p.navbar-text{
+            margin-top: 18px;
+            font-size: 15px;
+                            margin-left: 40px;
+                   }
+    }
+
+    @media only screen and (min-width: 992px) and (max-width: 1256px){
+        p.navbar-text{
+            margin-top: 18px;
+            font-size: 15px;
+                            margin-left: 45px;
+                    }
+    }
+
+    @media only screen and (min-width: 1257px) and (max-width: 1329px){
+       p.navbar-text{
+            margin-top: 18px;
+            font-size: 15px;
+                            margin-left: 40px;
+                   }
+    }
+    @media only screen and (min-width: 1330px) and (max-width: 1999px){
+       p.navbar-text{ }
+    }
+
+    .top_nav{
+        background: #14b0ee;
+        color: #fff;
+    }
+    .top_nav > .container-fluid > .navbar-header{
+        background: transparent;
+    }
+    .navbar-toggle{
+        background: #14b0ee;
+        border: 1px solid white !important;
+    }
+    .navbar-nav .navbar-toggle .icon-bar {
+        background-color: #fff !important;
+    }
+    /*END CREATED BY TEAM SBF*/
+
+    .nav .livechat{
+        font-size: 0.93em;
+        font-weight: bold;
+        color: #3498DB;
+        padding: 4px;
+    }
+    .top_nav .navbar-right {
+        margin: 0;
+        width: 95%;
+        float: right;
+    }
+    .toggle{
+        width: 5%;
+    }
+    .welcomefa{
+        padding: 5px 0px;
+    }
+    a#info_poin {
+        color: red;
+    }
+    .welcometext {
+        margin-left: 30px !important;
+    }
+</style>
+<script type="text/javascript">
+    var id_produk_pax = "";
+    function confirm_logout() {
+        var url_logout = "http://127.0.0.1:" + "" + "/?act=LOGOUT";
+
+        jQuery.ajax({
+            type: "GET",
+            url: url_logout,
+            success: function (msg) {
+                location.href = 'https://tiket-fastpay.bmsecure.id/index.php/admin/logout';
+            },
+            error: function (xhr, textStatus, errorThrown) {
+            }
+        });
+    }
+    function padlength(what) {
+        var output = (what.toString().length == 1) ? "0" + what : what
+        return output
+    }
+    function getTimeRemaining(endtime) {
+        var t = Date.parse(endtime) - Date.parse(new Date());
+        var seconds = Math.floor((t / 1000) % 60);
+        var minutes = Math.floor((t / 1000 / 60) % 60);
+        var hours = Math.floor((t / (1000 * 60 * 60)) % 24);
+        var days = Math.floor(t / (1000 * 60 * 60 * 24));
+        return {
+            'total': t,
+            'days': days,
+            'hours': hours,
+            'minutes': minutes,
+            'seconds': seconds
+        };
+    }
+    function initializeClock(id, endtime) {
+        var clock = document.getElementById(id);
+        var timeinterval = setInterval(function () {
+            var t = getTimeRemaining(endtime);
+            clock.innerHTML = "Waktu login anda <br><strong>" + padlength(t.minutes) + " Menit " + padlength(t.seconds) + " Detik</strong>";
+            if (t.total <= 0) {
+                clearInterval(timeinterval);
+                location.href = "https://tiket-fastpay.bmsecure.id/index.php/admin/logout";
+            }
+        }, 1000);
+    }
+    var now = new Date();
+    var deadline = new Date();
+    deadline.setSeconds(now.getSeconds() + 3600);
+    initializeClock('currTime', deadline);
+</script><style>
+    label {
+        font-weight: 600;
+    }
+</style>               
+<!-- page content -->
+<div class="right_col" role="main">
+    <div class="">            
+        <div class="row">
+            <div class="col-md-12 col-sm-12 col-xs-12">
+                <div id="wizard" class="form_wizard wizard_horizontal">
+                    <ul class="wizard_steps">
+                        <li>
+                            <a href="#step-1">
+                                <span class="step_no backorange">1</span>
+                                <span class="step_descr">
+                                    Isi Data Penumpang
+                                </span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="#step-2">
+                                <span class="step_no">2</span>
+                                <span class="step_descr">
+                                    Review Pemesanan
+                                </span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="#step-3">
+                                <span class="step_no">3</span>
+                                <span class="step_descr">
+                                    Pemesanan Selesai
+                                </span>
+                            </a>
+                        </li>                   
+                    </ul>   
+                </div>
+            </div>
+        </div>
+        <div class="clearfix"></div>
+        <div class="row">
+            <div class="col-md-8 col-sm-8 col-xs-12">
+                <div class="x_panel">
+                    <div class="x_title">
+                        <h2>Isi Data Penumpang</h2>   
+                         <a class="btn btn-sm btn-success btn-cekbook float-right" target="_blank" href="https://tiket-fastpay.bmsecure.id/kereta/check_code_booking">Cek kode book</a>                
+                        <div class="clearfix"></div>
+                    </div>
+                    <div class="x_content">            
+                        <!--name="form-kereta"--> 
+                        <form class="form-label-left" action="https://tiket-fastpay.bmsecure.id/index.php/kereta/review_booking_kereta" method="post" name="frm_bookin_kereta" id="frm_bookin_kereta">
+                            <div class="row">
+                                <div class="form-group">
+                                    <label class="control-label"><b>Data Kontak Penumpang</b></label>
+                                </div>
+                                <div class="col-sm-6">
+                                    <div class="form-group">                                
+                                        <label class="control-label">No. Handphone:</label>
+                                        <input type="text" id="nohandphone" class="form-control" name="nohandphone" placeholder="ex:08218899889" onkeyup="hanyaAngka(this)" maxlength="20"/>
+                                    </div>
+                                </div>
+                                <!--                                <div class="col-sm-6">
+                                                                    <div class="form-group">                                
+                                                                        <label class="control-label">Email:</label>
+                                                                        <input type="text" id="email" class="form-control" name="email" placeholder="ex:email@example.com" maxlength="150"/>
+                                                                    </div>
+                                                                </div>-->
+                            </div>
+
+                            <div class="row">
+
+                                <div class="form-group">
+                                    <label class="control-label"><b>Dewasa (1)</b></label>
+                                </div>
+                                <div class="form-group">
+                                    <input type="checkbox" id="samakan_no_hp" name="samakan_no_hp" value="1" checked="checked">Sesuaikan data penumpang dengan data kontak penumpang</input>
+                                </div>
+                                                                    <div class="pax">
+                                        <div class="col-sm-4">
+                                            <div class="form-group">
+                                                <label class="control-label">Nama Lengkap:</label>
+                                                <div class="input-group">
+                                                    <div class="input-group-addon pax_a1" data-trigger="pax_a1">
+                                                        <span class="fa fa-list"></span> 
+                                                    </div>
+                                                    <input type="text" count="1" name="txt_nama_penumpang[]" id="txt_nama_penumpang1" class="form-control pax_name" placeholder="Nama Lengkap" onkeyup="hanyaHuruf(this)" maxlength="25"/>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm-4">
+                                            <div class="form-group">
+                                                <label class="control-label">No. Identitas:</label>
+                                                <input type="text" count="1" name="txt_ktp_penumpang[]" id="txt_ktp_penumpang1" class="form-control pax_id" placeholder="Masukkan NIK / No. Paspor" maxlength="50" onkeyup="hanyaHurufAngkaKapital(this)"/>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm-4">
+                                            <div class="form-group">
+                                                <label class="control-label">No. Handphone: </label>
+                                                <input type="text" count="1" name="txt_hp_penumpang[]" id="txt_hp_penumpang1" class="form-control pax_hp" placeholder="ex:08218899889" onkeyup="hanyaAngka(this)" maxlength="20"/>
+                                            </div>
+                                        </div>
+                                    </div>
+                                      
+<!--<small class="gray">Informasi : Penumpang dibawah 17 tahun dapat mengisi dengan nomor tanda pengenal lain (misal: akta lahir, kartu pelajar) atau tanggal lahir (ddmmyyyy)</small><br><br>-->                                                      
+                            </div>  
+                                                        <div class="row">                       
+                                <div class="form-group right">
+                                    <input type="hidden" name="txt_origination" id="txt_origination" value="PSE">
+                                    <input type="hidden" name="txt_destination_booking" id="txt_destination_booking" value="CNP">
+                                    <input type="hidden" name="txt_departure_date" id="txt_departure_date" value="2026-02-13">
+                                    <input type="hidden" name="txt_departure_time" id="txt_departure_time" value="07:55">
+                                    <input type="hidden" name="txt_arrival_time" id="txt_arrival_time" value="10:56">
+                                    <input type="hidden" name="txt_origination_name" id="txt_origination_name" value="JAKARTA-PSE-PASAR SENEN">
+                                    <input type="hidden" name="txt_destination_name" id="txt_destination_name" value="CIREBON-CNP-CIREBONPRUJAKAN">
+
+                                    <input type="hidden" name="txt_train_no" id="txt_train_no" value="5946393">
+                                    <input type="hidden" name="txt_train_name" id="txt_train_name" value="GAJAHWONG (106B)">
+                                    <input type="hidden" name="txt_train_class" id="txt_train_class" value="E">
+                                    <input type="hidden" name="txt_train_subclass" id="txt_train_subclass" value="AC">
+
+                                    <input type="hidden" name="txt_adult_count" id="txt_adult_count" value="1">
+                                    <input type="hidden" name="txt_child_count" id="txt_child_count" value="0">
+                                    <input type="hidden" name="txt_infant_count" id="txt_infant_count" value="0">
+
+
+                                    <input type="hidden" name="txt_harga_dewasa" id="txt_harga_dewasa" value="375000">
+                                    <input type="hidden" name="txt_harga_anak" id="txt_harga_anak" value="0">
+                                    <input type="hidden" name="txt_harga_bayi" id="txt_harga_bayi" value="0">
+                                    <input type="hidden" name="txt_reff_id" id="txt_reff_id" value="">
+                                    <input type="hidden" name="txt_status_email" id="txt_status_email" value="">
+                                    <input type="hidden" id="data_url_get_enkrip" class="data_url_get_enkrip" name="data_url_get_enkrip" value=""/>
+                                    <input type="hidden" name="txt_id_user" id="txt_id_user" value="">
+                                    <input type="hidden" name="response_data_async" id="response_data_async" value="">
+                                    <br>
+                                    <button class="btn btn-lg  btn-danger" type="button" name="btn_booking_kereta" id="btn_booking_kereta" onclick="do_submit()">Lanjutkan <i class="fa fa-angle-right"></i></button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>  
+                </div>  
+            </div>  
+
+            <div class="col-md-4 col-sm-4 col-xs-12">
+                <div class="x_panel">
+                    <div class="x_title">
+                        <h2>Detil Pesanan Anda</h2>                                                                         
+                        <div class="clearfix"></div>
+                    </div>
+                                        <div class="x_content">
+                        <div class="accordion" id="accordion" role="tablist" aria-multiselectable="true">
+                            <p>Perjalanan Pergi, <b> 13 February 2026</b></p>
+                            <div class="row">
+                                <div class="col-sm-1">
+                                    <img src="https://tiket-fastpay.bmsecure.id/assets/images/icon-kai.png" width="25px">
+                                </div>  
+                                <div class="col-sm-11">
+                                    <p>GAJAHWONG (106B) 5946393<br><small class="gray">EKSEKUTIF  AC </small></p>
+                                </div>  
+                            </div>  
+                            <div class="row">
+                                <div class="col-xs-1 col-sm-1 col-md-1">
+                                    <div class="flight-separator"></div>                        
+                                </div>  
+                                <div class="col-xs-9 col-sm-9 col-md-8">
+                                    <p>PASAR SENEN-PSE<br><small class="gray">JAKARTA</small></p>
+                                </div>  
+                                <div class="col-xs-2 col-sm-2 col-md-3">
+                                    <span class="orange"><b>07:55</b></span>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-xs-10 col-sm-10 col-md-9">
+                                    
+                                </div>
+                                <div class="col-xs-2 col-sm-2 col-md-3">
+                                    <p ><small class="gray">3j 0m</small></p>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-xs-1 col-sm-1 col-md-1">
+                                    <div class="flight-separator-b"></div>                      
+                                </div>  
+                                <div class="col-xs-9 col-sm-9 col-md-8">
+                                    <p>CIREBONPRUJAKAN-CNP<br><small class="gray">CIREBON</small></p>
+                                </div>  
+                                <div class="col-xs-2 col-sm-2 col-md-3">
+                                    <span class="orange"><b>10:56</b></span>
+                                </div>  
+                            </div>                  
+                            <div class="row">
+                                
+                                <div class="col-xs-12">                         
+                                    <div class="time">                          
+                                        <b>TOTAL</b>
+                                        <p class="harga"><span>Rp</span> 375.000</p>                             
+                                    </div>                                              
+                                </div>                      
+                            </div>
+                        </div>  
+                    </div>  
+                </div>             
+            </div>  
+        </div>
+    </div>
+</div>
+<form class="form-label-left" id="frm_cari_jadwal_kereta" name="form-kereta" method="post" action="https://tiket-fastpay.bmsecure.id/kereta/cari_kereta">
+<input type="hidden" name="txt_origin_kereta" value="PSE|JAKARTA-PSE-PASAR SENEN">
+<input type="hidden" name="txt_destination_kereta" value="CNP|CIREBON-CNP-CIREBONPRUJAKAN">
+<input type="hidden" name="cbo_jml_dewasa" value="1">
+<input type="hidden" name="cbo_jml_bayi" value="0">
+<input type="hidden" name="txt_tgl_berangkat" value="2026-02-13"/>	
+<input type="hidden" name="enkripsi" id="enkripsi" value="" />
+<input type="hidden"  class="data_url_get_enkrip" name="data_url_get_enkrip" value=""/>
+</form>
+
+<!-- /page content -->  
+<style>
+
+</style>
+<div id="dialog" title="Perhatian" style="display: none"></div>
+
+<script type="text/javascript">
+    var id_produk_pax = 'KERETA';
+    $(".nav li").removeClass("current-page");
+    $('#menukereta').addClass('current-page');
+    function do_change_date(index) {
+        var new_date = "";
+        var tanggal = $("#tanggal_lahir_bayi_" + index).val();
+        var bulan = $("#bulan_lahir_bayi_" + index).val();
+        var tahun = $("#tahun_lahir_bayi_" + index).val();
+        if (tanggal != "" && bulan != "" && tahun != "") {
+            new_date = tanggal + "-" + bulan + "-" + tahun;
+            $("#txt_tgl_lahir_bayi" + index).val(new_date);
+        }
+    }
+
+    function do_submit()
+    {
+        var wording = '';
+        // data penumpang
+        var nohandphone = $("#nohandphone").val();
+//        var email = $("#email").val();
+
+        var nama_penumpang = document.getElementsByName("txt_nama_penumpang[]");
+
+        var ktp_penumpang = document.getElementsByName("txt_ktp_penumpang[]");
+        var hp_penumpang = document.getElementsByName("txt_hp_penumpang[]");
+
+        // data penumpang
+        var nama_penumpang_bayi = document.getElementsByName("txt_nama_penumpang_bayi[]");
+        var tgl_lahir_penumpang_bayi = document.getElementsByName("txt_tgl_lahir_bayi[]");
+        var ktp_penumpang_bayi = document.getElementsByName("txt_ktp_penumpang_bayi[]");
+//        if (email === "") {
+//            wording = wording + 'Silahkan Masukkan Email Anda.\n';
+//        }
+
+        if (nohandphone === "") {
+            wording = wording + "Silahkan Masukkan No Handphone Anda.\n";
+        }
+
+        if (nohandphone.toString().length <= 9) {
+            wording = wording + 'No Hp Penumpang Dewasa min 9 karakter.\n';
+        }
+        // validasi penumpang dewasa
+        for (var x = 0; x < nama_penumpang.length; x++) {
+            if (nama_penumpang[x].value === '') {
+                wording = wording + 'Silahkan Masukkan Nama Penumpang Dewasa.\n';
+            }
+
+            for (j = x + 1; j < nama_penumpang.length; j++) {
+                if (nama_penumpang[x].value == nama_penumpang[j].value) {
+                    wording = wording + 'Nama Penumpang Dewasa tidak boleh ada yang sama.\n';
+                }
+            }
+        }
+
+        var ktp = $(".ktp_penumpang").val();
+//        if (ktp.length < 5) {
+//            wording = wording + 'Maaf No. Identitas Penumpang yang Anda inputkan tidak valid. Minimal 5 karakter.<br>';
+//        }else{
+        for (var x = 0; x < ktp_penumpang.length; x++) {
+            if (ktp_penumpang[x].value.length < 5) {
+                //wording = wording + 'Maaf No. Identitas Penumpang yang Anda inputkan tidak valid. Minimal 5 karakter.\n';
+            }
+            if (ktp_penumpang[x].value === '') {
+                wording = wording + "Silahkan Masukkan Identitas Penumpang Dewasa.\n";
+            }
+            for (j = x + 1; j < ktp_penumpang.length; j++) {
+                if (ktp_penumpang[x].value == ktp_penumpang[j].value) {
+                    wording = wording + 'Identitas Penumpang Dewasa tidak boleh ada yang sama.\n';
+                }
+            }
+        }
+//        }
+
+        for (var x = 0; x < hp_penumpang.length; x++) {
+            if (hp_penumpang[x].value === '') {
+                wording = wording + 'Silahkan Masukkan No Hp Penumpang Dewasa.\n';
+            }
+            for (j = x + 1; j < hp_penumpang.length; j++) {
+                if (hp_penumpang[x].value == hp_penumpang[j].value) {
+                    wording = wording + 'No Hp Penumpang Dewasa tidak boleh ada yang sama.\n';
+                }
+                if (hp_penumpang[x].value.toString().length <= 9) {
+                    wording = wording + 'No Hp Penumpang Dewasa min 9 karakter.\n';
+                }
+            }
+        }
+
+        // validasi penumpang bayi
+        var id_outlet = 'FA129733';
+        for (var x = 0; x < nama_penumpang_bayi.length; x++) {
+            if (nama_penumpang_bayi[x].value === '') {
+                wording = wording + 'Silahkan Masukkan Nama Penumpang Bayi.\n';
+            }
+
+            for (j = x + 1; j < nama_penumpang_bayi.length; j++) {
+                if (nama_penumpang_bayi[x].value == nama_penumpang_bayi[j].value) {
+                    wording = wording + 'Nama Penumpang Bayi tidak boleh ada yang sama.\n';
+                }
+            }
+        }
+
+        for (var x = 0; x < tgl_lahir_penumpang_bayi.length; x++) {
+            if (tgl_lahir_penumpang_bayi[x].value === '') {
+                wording = wording + 'Silahkan Masukkan Tanggal Lahir Penumpang Bayi.\n';
+            }
+        }
+        // if(id_outlet == 'FA32670'){
+            for (var x = 0; x < ktp_penumpang_bayi.length; x++) {
+                if (ktp_penumpang_bayi[x].value.length < 5) {
+                    //wording = wording + 'Maaf No. Identitas Penumpang Bayi yang Anda inputkan tidak valid. Minimal 5 karakter.\n';
+                }
+                if (ktp_penumpang_bayi[x].value === '') {
+                    wording = wording + "Silahkan Masukkan Identitas Penumpang Bayi.\n";
+                }
+                for (j = x + 1; j < ktp_penumpang_bayi.length; j++) {
+                    if (ktp_penumpang_bayi[x].value == ktp_penumpang_bayi[j].value) {
+                        wording = wording + 'Identitas Penumpang Bayi tidak boleh ada yang sama.\n';
+                    }
+                }
+            }
+        // }        
+
+        if (wording === '') {
+            loading(1);
+            var environment = 'production';
+            if (environment === 'development' || environment == 'sa_fastravel' || environment === 'production') {
+                do_submit_ajax();
+            } else {
+                $.ajax({
+                    url: 'http://127.0.0.1:/?act=CEK',
+                    type: "GET",
+                    success: function (msg) {
+                        $('#enkripsi').val(msg);
+                        fill_data_enkripsi(data_url_get_enkrip.length);
+                    },
+                    error: function (msg) {
+                        $.unblockUI();
+                        alert('ANDA BELUM MELAKUKAN LOGIN');
+                    }
+                });
+            }
+        } else {
+            alert(wording);
+            return false;
+        }
+    }
+
+    function do_submit_ajax() {
+        var txt_nama_penumpang = [];
+        var txt_hp_penumpang = [];
+        var txt_ktp_penumpang = [];
+        var txt_nama_penumpang_bayi = [];
+        var txt_tgl_lahir_bayi = [];
+        var txt_ktp_penumpang_bayi = [];
+        $("input[name='txt_nama_penumpang[]']").each(function () {
+            txt_nama_penumpang.push($(this).val());
+        });
+        $("input[name='txt_hp_penumpang[]']").each(function () {
+            txt_hp_penumpang.push($(this).val());
+        });
+        $("input[name='txt_ktp_penumpang[]']").each(function () {
+            txt_ktp_penumpang.push($(this).val());
+        });
+        $("input[name='txt_nama_penumpang_bayi[]']").each(function () {
+            txt_nama_penumpang_bayi.push($(this).val());
+        });
+        $("input[name='txt_tgl_lahir_bayi[]']").each(function () {
+            txt_tgl_lahir_bayi.push($(this).val());
+        });
+        $("input[name='txt_ktp_penumpang_bayi[]']").each(function () {
+            txt_ktp_penumpang_bayi.push($(this).val());
+        });
+
+        var data_to_post = {
+            'data_url_get_enkrip': $('#data_url_get_enkrip').val(),
+            'pemesan': $("#pemesan").val(),
+            'email': $("#email").val(),
+            'hp': $("#hp").val(),
+            'no_id': $("#no_id").val(),
+            'txt_nama_penumpang': txt_nama_penumpang,
+            'txt_hp_penumpang': txt_hp_penumpang,
+            'txt_ktp_penumpang': txt_ktp_penumpang,
+            'txt_nama_penumpang_bayi': txt_nama_penumpang_bayi,
+            'txt_tgl_lahir_bayi': txt_tgl_lahir_bayi,
+            'txt_ktp_penumpang_bayi': txt_ktp_penumpang_bayi,
+            "txt_origination": $("#txt_origination").val(),
+            "txt_destination_booking": $("#txt_destination_booking").val(),
+            "txt_departure_date": $("#txt_departure_date").val(),
+            "txt_departure_time": $("#txt_departure_time").val(),
+            "txt_arrival_time": $("#txt_arrival_time").val(),
+            "txt_origination_name": $("#txt_origination_name").val(),
+            "txt_destination_name": $("#txt_destination_name").val(),
+            "txt_train_no": $("#txt_train_no").val(),
+            "txt_train_name": $("#txt_train_name").val(),
+            "txt_train_class": $("#txt_train_class").val(),
+            "txt_train_subclass": $("#txt_train_subclass").val(),
+            "txt_adult_count": $("#txt_adult_count").val(),
+            "txt_child_count": $("#txt_child_count").val(),
+            "txt_infant_count": $("#txt_infant_count").val(),
+            "txt_harga_dewasa": $("#txt_harga_dewasa").val(),
+            "txt_harga_anak": $("#txt_harga_anak").val(),
+            "txt_harga_bayi": $("#txt_harga_bayi").val(),
+            "txt_reff_id": $("#txt_reff_id").val(),
+            "txt_status_email": $("#txt_status_email").val(),
+            "txt_id_user": $("#txt_id_user").val()
+        };
+        $.ajax({
+            url: "https://tiket-fastpay.bmsecure.id/index.php/kereta/review_booking_kereta_asynch",
+            type: "POST",
+            data: data_to_post,
+            success: function (response) {
+                var msg = JSON.parse(response);
+                if (msg.response.rc === "00") {
+                    $("#response_data_async").val(response);
+                    $("#frm_bookin_kereta").submit();
+                } else {
+                    $.unblockUI();
+                    if (msg && msg.response && msg.response.rc == '10') {
+                        alert("Mohon maaf, saat ini kursi tidak tersedia, silahkan lakukan pencarian ulang");
+                        $('#frm_cari_jadwal_kereta').submit();
+                    } else if (msg && msg.response) {
+                        alert(msg.response.rd);
+                    }
+                }  
+            },
+            error: function (msg) {
+                $.unblockUI();
+            }
+        });
+    }
+    function fill_data_enkripsi(k)
+    {
+        if (k > 0)
+        {
+            $.ajax({
+                url: data_url_get_enkrip[k - 1].url_get_enkrip,
+                type: "GET",
+                success: function (msg)
+                {
+                    data_url_get_enkrip[k - 1].enkripsi = msg;
+                    fill_data_enkripsi(k - 1);
+                },
+                error: function (msg)
+                {
+                    data_url_get_enkrip[k - 1].enkripsi = "";
+                    fill_data_enkripsi(k - 1);
+                }
+            });
+        } else
+        {
+            $(".data_url_get_enkrip").val(JSON.stringify(data_url_get_enkrip));
+            do_submit_ajax();
+        }
+    }
+    function hanyaHuruf(obj) {
+        obj.value = obj.value.replace(/([^a-z|^A-Z| ])/g, '');
+    }
+    function hanyaAngka(obj) {
+        obj.value = obj.value.replace(/[^0-9]/g, '');
+    }
+    function hanyaHurufAngkaKapital(obj) {
+        obj.value = obj.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    }
+    $("#samakan_no_hp").click(function () {
+        fill_no_hp_field();
+    });
+    $("#nohandphone").keyup(function () {
+        fill_no_hp_field();
+    });
+    $("#nohandphone").change(function () {
+        fill_no_hp_field();
+    })
+    function fill_no_hp_field() {
+        if ($("#samakan_no_hp").is(':checked')) {
+            $("#txt_hp_penumpang1").val($("#nohandphone").val());
+        } else {
+            $("#txt_hp_penumpang1").val("");
+        }
+    }
+</script>
+
+
+<div id="paxModal" class="modal fade" role="dialog">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <button type="button" class="close" data-dismiss="modal">&times;</button>
+        <h4 class="modal-title">Histori Data Penumpang</h4>
+      </div>
+      <div class="modal-body">
+        <div id="penumpang_terpilih"><h4>Penumpang Terpilih:</h4>
+          <div id="list_penumpang"></div>
+        <div style="clear:both;margin-top:5px;"><br>
+          <input type="button" class="btn btn-default btn-md" value="Kosongi" onclick="kosongi()">
+          <input type="button" class="btn btn-warning btn-md pilih_penumpang" value="Pilih penumpang ini" onclick="pilih_penumpang()">
+          </div>
+        </div>
+        <table id="paxData" class="table table-striped table-bordered" width="100%">
+          <thead>
+            <tr class="box-1">
+              <th>No</th>
+              <th>ID</th>
+              <th>Nama</th>
+              <th>Hp</th>
+              <th>Email</th>
+              <th>ID</th>
+              <th>TipeID</th>
+              <th>Birthdate</th>
+              <th>firstname</th>
+              <th>lastname</th>
+              <th>Umur</th>
+              <th width="50"></th>
+            </tr>
+          </thead>
+          <tbody id="paxList"></tbody>
+        </table>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-default" data-dismiss="modal">Tutup</button>
+        <input type="button" class="btn btn-warning btn-md pilih_penumpang" value="Pilih penumpang ini" onclick="pilih_penumpang()">
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<link href="https://tiket-fastpay.bmsecure.id/assets/vendors/datatables.net-bs/css/dataTables.bootstrap.min.css" rel="stylesheet">  
+<link href="https://tiket-fastpay.bmsecure.id/assets/vendors/datatables.net-fixedheader-bs/css/fixedHeader.bootstrap.min.css" rel="stylesheet">
+<script src="https://tiket-fastpay.bmsecure.id/assets/vendors/datatables.net/js/jquery.dataTables.min.js"></script>
+<script src="https://tiket-fastpay.bmsecure.id/assets/vendors/datatables.net-bs/js/dataTables.bootstrap.min.js"></script>  
+<script src="https://tiket-fastpay.bmsecure.id/assets/vendors/datatables.net-fixedheader/js/dataTables.fixedHeader.min.js"></script>
+<script type="text/javascript">
+    var list_pax;
+    var grids = $("#paxData").DataTable({
+        "bPaginate": true,
+        "bLengthChange": false,
+        "bFilter": true,
+        "bInfo": true,
+        "bAutoWidth": true,
+        "language": {
+            "emptyTable": "-"
+          },
+        "paging": true,
+        "searching": true,
+        "fnDrawCallback": function() {
+          $('th').each(function(){
+              if (($(this).hasClass('sorting')) || ($(this).hasClass('sorting_desc'))) {
+                  $(this).attr({title: 'Urutkan Naik'});
+              } else {
+                $(this).attr({title: 'Urutkan Turun'});
+              }
+          });
+        }
+    });
+    grids.column(1).visible(false);
+    grids.column(4).visible(false);
+    //grids.column(5).visible(false);
+    grids.column(6).visible(false);
+    grids.column(7).visible(false);
+    grids.column(8).visible(false);
+    grids.column(9).visible(false);
+    if(id_produk_pax!="PESAWAT")
+     grids.column(10).visible(false);
+    var trigger_by = "";
+    var environment = 'production';
+    $.ajax({
+            url: "https://tiket-fastpay.bmsecure.id/admin/data_pax",
+            type: "POST",
+            data:{produk:id_produk_pax},
+            success: function (response) {
+              list_pax = JSON.parse(response);
+              for (var i = 0; i < list_pax.length; i++){
+                grids.row.add([
+                    i+1,
+                    list_pax[i].id,
+                    list_pax[i].pax_name,
+                    list_pax[i].pax_hp,
+                    list_pax[i].pax_email,
+                    list_pax[i].pax_id,
+                    list_pax[i].pax_typeid,
+                    list_pax[i].pax_birthdate,
+                    list_pax[i].pax_firstname,
+                    list_pax[i].pax_lastname,
+                    list_pax[i].age,
+                    '<button class="btn btn-sm btn-default selectPax" title="Pilih penumpang ini">Pilih</button><button class="btn btn-sm btn-default removePax" title="Hapus penumpang ini dari riwayat"><span class="fa fa-trash"></span></button>'
+                ]).draw( false );
+                $("#paxData .dataTables_info").hide();
+              }
+            }
+        });
+    $(".pax .input-group-addon").click(function(){//click and open modal
+      $("#paxModal").modal();
+      $("#paxModal .modal-dialog").css("width","860px");
+      trigger_by = $(this).data('trigger');
+    });
+    $('#paxData tbody').on('click','.removePax', function () { //hapus pax
+        var rowdata = grids.row($(this).parents('tr')).data();
+        var id_history = rowdata[1];
+        $.ajax({
+            url: "https://tiket-fastpay.bmsecure.id/admin/data_pax",
+            type: "POST",
+            data:{id:id_history},
+            success: function (response) {}
+        });
+        var row = grids.row($(this).parents('tr'));
+        var rowNode = row.node();
+        row.remove().draw();
+    });
+    var pax_birthdate ="",rowdata;
+    var arr_pax = new Array();
+    var counter=0;
+    $('#paxData tbody').on('click','td', function () { //hapus pax
+        if($(".label-primary").length>=$(".pax_name").length)
+          return false;
+          else{
+          $("#penumpang_terpilih").show();
+          $(".pilih_penumpang").show();
+          $(this).parents('tr').addClass("selected");
+          rowdata = grids.row($(this).parents('tr')).data();
+          //console.log(rowdata);
+          pax_birthdate = rowdata[7];
+          $("."+trigger_by).closest(".pax").find(".pax_name").val(rowdata[2]);
+          $("."+trigger_by).closest(".pax").find(".pax_email").val(rowdata[4]);
+          $("."+trigger_by).closest(".pax").find(".pax_hp").val(rowdata[3]);
+          $("."+trigger_by).closest(".pax").find(".pax_typeid").val(rowdata[6]);
+          $("."+trigger_by).closest(".pax").find(".pax_id").val(rowdata[5]);
+          $("."+trigger_by).closest(".pax").find(".pax_firstname").val(rowdata[8]);
+          $("."+trigger_by).closest(".pax").find(".pax_lastname").val(rowdata[9]);
+          //$("."+trigger_by).closest(".pax").find(".pax_birthdate").val(pax_birthdate);
+          if(id_produk_pax=="PESAWAT" && pax_birthdate!=""){
+            //pax_birthdate = pax_birthdate.split("-");
+            //$("."+trigger_by).closest(".pax").find(".pax_birthdate").val(pax_birthdate[2]+'/'+pax_birthdate[1]+'/'+pax_birthdate[0]);
+          }
+          if((id_produk_pax=="RAILINK" || id_produk_pax=="KERETA") && pax_birthdate!=""){
+            /*$("."+trigger_by).closest(".pax").find(".pax_birthdate").val(pax_birthdate);
+            pax_birthdate = pax_birthdate.split("-");
+            $("."+trigger_by).closest(".pax").find(".pax_d").val(pax_birthdate[2]);
+            $("."+trigger_by).closest(".pax").find(".pax_m").val(pax_birthdate[1]);
+            $("."+trigger_by).closest(".pax").find(".pax_y").val(pax_birthdate[0]);*/
+          }
+          //SEMENTARA$("#paxModal .close").click();
+          //$("#list_penumpang").append('<span class="label label-primary" data-id="'+rowdata[1]+'">'+rowdata[2]+' <a href="#" class="removethis">[x]</a></span>');
+          $("#list_penumpang").append('<span class="label label-primary" data-id="'+rowdata[1]+'">'+rowdata[2]+'</span>');
+          var data_to_post = {
+              "pax_name": rowdata[2],
+              "pax_email": rowdata[4],
+              "pax_hp": rowdata[3],
+              "pax_id": rowdata[5],
+          };
+          arr_pax[counter] = data_to_post;
+          counter++;
+        }
+    });
+    function kosongi(){
+      arr_pax = []; 
+      $("#list_penumpang").empty();
+      $(".selected").removeClass();
+      $(".pilih_penumpang").hide();
+    }
+    function pilih_penumpang(){
+        $("#paxModal .close").click();
+        var i=0;
+        arr_pax = arr_pax.filter(n => true); 
+        $(".pax_name").each(function() {
+              $(this).val(arr_pax[i].pax_name);
+              i++;
+        });
+        i=0;
+        $(".pax_email").each(function() {
+              $(this).val(arr_pax[i].pax_email);
+              i++;
+        });
+        i=0;
+        $(".pax_hp").each(function() {
+              $(this).val(arr_pax[i].pax_hp);
+              i++;
+        });
+        i=0;
+        $(".pax_id").each(function() {
+              $(this).val(arr_pax[i].pax_id);
+              i++;
+        });
+        $("#penumpang_terpilih").hide();
+        kosongi();
+    }
+</script>
+<style>
+  .table > tbody > tr > td, .table > tbody > tr > th, .table > tfoot > tr > td, .table > tfoot > tr > th, .table > thead > tr > td, .table > thead > tr > th{border-top: 0px;}
+  .removePax{display: none;}
+  div#penumpang_terpilih {
+      width: 700px;
+  }
+  .label-primary {
+      background-color: #337ab7;
+      float: left;
+      margin: 1px;
+      font-size: 1.2em;
+  }
+  a.removethis {
+      color: white;
+  }
+  #penumpang_terpilih{display: none;}
+  .selected{
+    background: #337AB7 !important;
+    color: white;
+  }
+</style><!--tkn:-->
+<div class="modal fade" id="FTModal" role="dialog">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" style="font-size: 3em;">&times;</button>
+                <h4 class="modal-title"><img src="https://www.fastpay.co.id/assets/images/logo-fastpay/fastpay.png" width="170px" style="margin-left:12px;"></h4>
+            </div>
+            <div class="modal-body">
+                <div id="pilihMenu" class="row">
+                    <div class="col-xs-12">
+                        Menu Armada
+                    </div>
+                    <div class="col-xs-4">
+                        <a href="https://tiket-fastpay.bmsecure.id/pesawat"> <button type="button" class="btn btn-default btn-lg text-center" ><i class="fa fa-plane fa-2x"></i><br>Pesawat</button></a>
+                    </div>
+                    <div class="col-xs-4">
+                        <a href="https://tiket-fastpay.bmsecure.id/kereta"> <button type="button" class="btn btn-default btn-lg text-center"><i class="fa fa-train fa-2x"></i><br>Kereta</button></a>               
+                    </div>
+                    <div class="col-xs-4">
+                        <a href="https://tiket-fastpay.bmsecure.id/hotel"> <button type="button" class="btn btn-default btn-lg text-center"><i class="fa fa-bed fa-2x"></i><br>Hotel</button> </a>
+                    </div>
+                    <div class="col-xs-4">
+                        <a href="https://tiket-fastpay.bmsecure.id/kapal"> <button type="button" class="btn btn-default btn-lg text-center"><i class="fa fa-ship fa-2x"></i><br>Pelni</button> </a>
+                    </div>
+                    <div class="col-xs-12">
+                        Administrasi
+                    </div>
+                    
+                    
+                    <div class="col-xs-4" style="display:none;">
+                        <a href="https://report.fastravel.co.id" target="_blank"> <button type="button" class="btn btn-default btn-lg text-center"><i class="fa fa-desktop fa-2x"></i><br>Reports</button> </a>
+                    </div>
+                    
+                    <div class="col-xs-4">
+                        
+                        <div class="dropdown">
+                            <button type="button" data-toggle="dropdown" class="btn btn-default btn-lg text-center"><i class="fa fa-list-ul fa-2x" style="width: 36px;"></i><br>Laporan
+                            </button>
+                            <ul class="dropdown-menu">
+                                <li id="transaksi"><a href="https://tiket-fastpay.bmsecure.id/laporan/transaksi">Transaksi All</a></li>
+                                <li id="komisitiketpesawat"><a href="https://tiket-fastpay.bmsecure.id/pesawat/komisi_pesawat">Komisi Tiket Pesawat</a></li>
+                                <li id="mutasisaldo"><a href="https://tiket-fastpay.bmsecure.id/laporan/mutasi_saldo">Mutasi Saldo</a></li>
+                                <li id="bonusdankomisi"><a href="https://tiket-fastpay.bmsecure.id/laporan/bonus_dan_komisi" style="display: none;">Bonus & Komisi</a></li>
+                                <li id="resumetransaksi"><a href="https://tiket-fastpay.bmsecure.id/laporan/resume_transaksi">Resume Transaksi</a></li>
+                            </ul>
+                        </div>
+                    
+                    </div>
+                    <div class="col-xs-4">
+                        
+                        <div class="dropdown">
+                            <button type="button" data-toggle="dropdown" class="btn btn-default btn-lg text-center"><i class="fa fa-cog fa-2x" style="width: 36px;"></i><br>Laporan
+                            </button>
+                            <ul class="dropdown-menu">
+                                <li id="menucek-kode-booking"><a href="https://tiket-fastpay.bmsecure.id/pesawat/check_code_booking">Cek Kode Booking Pesawat</a></li>
+                                <li id="menucek-kode-booking"><a href="https://tiket-fastpay.bmsecure.id/kereta/check_code_booking">Cek Kode Booking Kereta</a></li>  
+                                <li id="menucetak-ulang"><a href="https://tiket-fastpay.bmsecure.id/admin/cetak_ulang">Cetak Ulang</a></li>
+                                <li id="menusetting-fee-pesawat"><a href="https://tiket-fastpay.bmsecure.id/pesawat/prefee">Setting Fee Pesawat</a></li>
+                                <li id="menurefund-pesawat"><a href="https://tiket-fastpay.bmsecure.id/pesawat/refund_pesawat">Refund Pesawat</a></li>
+                            </ul>
+                        </div>
+                    
+                    </div>
+                    <div class="col-xs-4">
+                        <a href="https://tiket-fastpay.bmsecure.id/pax"> <button type="button" class="btn btn-default btn-lg text-center"><i class="fa fa-users fa-2x"></i><br/>Penumpang</button> </a>
+                    </div>
+                    
+                    <div class="col-xs-4">
+                         <div class="dropdown">
+                            <button type="button" data-toggle="dropdown" class="btn btn-default btn-lg text-center"><i class="fa fa-ticket fa-2x" style="width: 36px;"></i><br>Pembayaran
+                            </button>
+                            <ul class="dropdown-menu">
+                                <li id="menupembayaranpelni"><a href="https://tiket-fastpay.bmsecure.id/kapal/check_code_booking">Tiket Pelni</a></li>
+                            <li id="menupembayarankereta"><a href="https://tiket-fastpay.bmsecure.id/kereta/cek_online_kereta">Tiket Kereta</a></li>
+                            </ul>
+                        </div>
+                    </div>
+                    <div class="col-xs-4">
+                        <a href="https://tiket-fastpay.bmsecure.id/admin/deposit"> <button type="button" class="btn btn-default btn-lg text-center"><i class="fa fa-money fa-2x"></i><br>Deposit</button> </a>
+                    </div>
+                    <div class="col-xs-4">
+                        <a  href="https://support.fastpay.co.id:4434/phplive/phplive.php?d=0&amp;onpage=livechatimagelink&amp;title=Live+Chat+Image+Link" target="_blank" data-toggle="tooltip"> <button type="button" class="btn btn-default btn-lg text-center"><i class="fa fa-phone fa-2x"></i><br>Bantuan</button> </a>
+                    </div>
+                    
+                    <div class="col-xs-4">
+                        <a href="https://tiket-fastpay.bmsecure.id/admin/signout"><button type="button" class="btn btn-default btn-lg text-center"><i class="fa fa-sign-out fa-2x"></i><br>Log out</button> </a>
+                    </div>
+                    
+                    
+                    
+                    
+                </div>
+
+            </div>
+            <div class="modal-footer">
+                <i>Tampilan Administrasi terbaik ketika di buka di komputer.</i>
+            </div>
+        </div>
+    </div>
+</div>
+<footer>
+  <div class="pull-right">
+  Sentra Bisnis Fastpay powered by PT.BIMASAKTI MULTI SINERGI
+  </div>
+  <div class="clearfix"></div>
+</footer>
+<!-- /footer content -->
+  </div>
+</div>
+<!-- jQuery -->
+<!-- Bootstrap -->
+<script src="https://tiket-fastpay.bmsecure.id/assets/vendors/bootstrap/dist/js/bootstrap.min.js"></script>
+<!-- FastClick -->
+<script src="https://tiket-fastpay.bmsecure.id/assets/vendors/fastclick/lib/fastclick.js"></script>
+<!-- Selection -->
+<script src="https://tiket-fastpay.bmsecure.id/assets/js/jquery-selection.js"></script>
+
+<!-- bootstrap-daterangepicker -->
+<script src="https://tiket-fastpay.bmsecure.id/assets/js/moment/moment.min.js"></script>    
+<script src="https://tiket-fastpay.bmsecure.id/assets/js/moment/locale.min.js"></script>    
+<script src="https://tiket-fastpay.bmsecure.id/assets/js/jquery.datePicker.js"></script>
+<script src="https://tiket-fastpay.bmsecure.id/assets/js/jquery.timepicker.js"></script>
+<script src="https://tiket-fastpay.bmsecure.id/assets/js/lazysizes.js"></script>
+
+<!-- Custom Theme Scripts -->
+<script src="https://tiket-fastpay.bmsecure.id/assets/build/js/custom.min.js?v=1"></script>
+<!-- select2 -->
+<script src="https://tiket-fastpay.bmsecure.id/assets/vendors/select2/dist/js/select2.full.min.js"></script>
+<script src="https://tiket-fastpay.bmsecure.id/assets/js/autocomplete-pesawat.js"></script>
+<script src="https://tiket-fastpay.bmsecure.id/static/js/jquery.blockUI.js"></script>
+<!-- LazyLoad -->
+<script type="text/javascript" src="https://tiket-fastpay.bmsecure.id/assets/js/lazysizes.js"></script>
+
+<script type="text/javascript">
+    function alertMessage(message) {
+        $('#alert_modal').html(message);
+        var span = document.getElementsByClassName("close")[0];
+        $('#FTModal').show();
+        span.onclick = function () {
+            $('#FTModal').hide();
+        };
+        window.onclick = function (event) {
+            if (event.target === $('#FTModal')[0]) {
+                $('#FTModal').hide();
+            }
+        };
+    }
+    function download_etiket(produk,id_transaksi){
+      window.location.href = "https://tiket-fastpay.bmsecure.id/index.php/admin/generate_cetak_ulang/"+produk+"/"+id_transaksi;
+    }
+    function download_etiket(produk,id_transaksi){
+      window.location.href = "https://tiket-fastpay.bmsecure.id/index.php/admin/generate_cetak_ulang/"+produk+"/"+id_transaksi;
+    }
+
+    function set_loading(condition){
+        if(condition == true){
+            $('.is-loading').css('display', 'flex');
+        }else{
+            $('.is-loading').css('display', 'none');
+        }
+    }
+    
+</script>
+<!-- Piwik 
+$(".pax_name").autocomplete({
+        source: function( request, response ) {
+          $.getJSON( "https://tiket-fastpay.bmsecure.id/admin/data_pax", {
+            nama: request.term,
+            produk:id_produk_pax
+          },response );
+        },
+        select: function (event, ui) {
+            $(this).closest(".pax").find(".pax_name").val(ui.item.pax_name);
+            $(this).closest(".pax").find(".pax_firstname").val(ui.item.pax_firstname);
+            $(this).closest(".pax").find(".pax_lastname").val(ui.item.pax_lastname);
+            $(this).closest(".pax").find(".pax_email").val(ui.item.pax_email);
+            $(this).closest(".pax").find(".pax_hp").val(ui.item.pax_hp);
+            $(this).closest(".pax").find(".pax_typeid").val(ui.item.pax_typeid);
+            $(this).closest(".pax").find(".pax_id").val(ui.item.pax_id);
+            pax_birthdate = ui.item.pax_birthdate;
+            if(id_produk_pax=="PESAWAT" && pax_birthdate!=""){
+              //pax_birthdate = pax_birthdate.split("-");
+              //$(this).closest(".pax").find(".pax_birthdate").val(pax_birthdate[2]+'/'+pax_birthdate[1]+'/'+pax_birthdate[0]);
+            }
+            if((id_produk_pax=="RAILINK" || id_produk_pax=="KERETA") && pax_birthdate!=""){
+              /*$(this).closest(".pax").find(".pax_birthdate").val(pax_birthdate);
+              pax_birthdate = pax_birthdate.split("-");
+              $(this).closest(".pax").find(".pax_d").val(pax_birthdate[2]);
+              $(this).closest(".pax").find(".pax_m").val(pax_birthdate[1]);
+              $(this).closest(".pax").find(".pax_y").val(pax_birthdate[0]);*/
+            }
+            return false;
+        }
+    });
+-->
+
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9c8c928a2d3efd27',t:'MTc3MDIzMzMyMA=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>

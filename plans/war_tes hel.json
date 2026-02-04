@@ -1,0 +1,34 @@
+{
+  "worker_name": "tes hel",
+  "target_time": "22:33:00",
+  "spam_interval": 3000,
+  "data": [
+    {
+      "label": "asda",
+      "train_id": "",
+      "origin": "PSE",
+      "destination": "CNP",
+      "date": "13/02/2026",
+      "passengers": [
+        {
+          "name": "Endah sari",
+          "nik": "3216086011840008"
+        }
+      ],
+      "adult": 1,
+      "infant": 0,
+      "mode": "FILTER",
+      "filter": {
+        "train_name_keyword": "GAJAHWONG",
+        "class": "EKS",
+        "subclass": "AC",
+        "min_time": "07:00",
+        "max_time": "12:00",
+        "min_price": 300000,
+        "max_price": 1000000
+      }
+    }
+  ],
+  "completed": false,
+  "log": ""
+}

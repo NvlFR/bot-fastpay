@@ -1,0 +1,43 @@
+[2026-02-04 22:33:00] [22:33:00][asda] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-04 22:33:00] [22:33:00][asda] Session Locked! Attempting to fix...
+[2026-02-04 22:33:03] [22:33:03][asda] Relogin success! Retrying search...
+[2026-02-04 22:33:10] [22:33:10][asda] TARGET FOUND! (ID: 5946083). Booking...
+[2026-02-04 22:33:13] [22:33:13][asda] BOOKING FAILED: failed to parse pay_async json: invalid character '<' looking for beginning of value | Resp: <!DOCTYPE html>
+<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->
+<!--[if IE 7]>    <html class="no-js ie7 oldie" lang="en-US"> <![endif]-->
+<!--[if IE 8]>    <html class="no-
+[2026-02-05 01:59:04] [01:59:04][test1] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 01:59:05] [01:59:05][test1] Session Locked! Attempting to fix...
+[2026-02-05 01:59:06] [01:59:06][test1] Relogin success! Retrying search...
+[2026-02-05 01:59:11] [01:59:11][test1] TARGET FOUND! (ID: 5946093). Booking...
+[2026-02-05 01:59:15] [01:59:15][test1] BOOKING FAILED: failed to parse pay_async json: invalid character '<' looking for beginning of value | Resp: <!DOCTYPE html>
+<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->
+<!--[if IE 7]>    <html class="no-js ie7 oldie" lang="en-US"> <![endif]-->
+<!--[if IE 8]>    <html class="no-
+[2026-02-05 02:08:16] [02:08:16][test1] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 02:08:18] [02:08:18][test1] TARGET FOUND! (ID: 5946183). Booking...
+[2026-02-05 02:08:22] [02:08:22][test1] BOOKING FAILED: failed to parse pay_async json: invalid character '<' looking for beginning of value | Resp: <!DOCTYPE html>
+<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->
+<!--[if IE 7]>    <html class="no-js ie7 oldie" lang="en-US"> <![endif]-->
+<!--[if IE 8]>    <html class="no-
+[2026-02-05 02:10:20] [02:10:20][test1] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 02:10:22] [02:10:22][test1] TARGET FOUND! (ID: 5946223). Booking...
+[2026-02-05 02:10:26] [02:10:26][test1] BOOKING FAILED: failed to parse pay_async json: invalid character '<' looking for beginning of value | Resp: <!DOCTYPE html>
+<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->
+<!--[if IE 7]>    <html class="no-js ie7 oldie" lang="en-US"> <![endif]-->
+<!--[if IE 8]>    <html class="no-
+[2026-02-05 02:12:22] [02:12:22][test1] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 02:12:25] [02:12:25][test1] TARGET FOUND! (ID: 5946243). Booking...
+[2026-02-05 02:12:29] [02:12:29][test1] BOOKING FAILED: booking rejected by server (RC=11): Terjadi masalah pada proses reservasi, silahkan ulangi lagi dari awal
+[2026-02-05 02:14:27] [02:14:27][test1] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 02:14:30] [02:14:30][test1] TARGET FOUND! (ID: 5946293). Booking...
+[2026-02-05 02:14:34] [02:14:34][test1] BOOKING FAILED: booking rejected by server (RC=11): Terjadi masalah pada proses reservasi, silahkan ulangi lagi dari awal
+[2026-02-05 02:19:06] [02:19:06][test1] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 02:19:08] [02:19:08][test1] TARGET FOUND! (ID: 5946083). Booking...
+[2026-02-05 02:19:12] [02:19:12][test1] BOOKING FAILED: booking rejected by server (RC=11): Terjadi masalah pada proses reservasi, silahkan ulangi lagi dari awal
+[2026-02-05 02:25:25] [02:25:25][test1] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 02:25:28] [02:25:28][test1] TARGET FOUND! (ID: 5946273). Booking...
+[2026-02-05 02:25:32] [02:25:32][test1] BOOKING FAILED: booking rejected by server (RC=11): Terjadi masalah pada proses reservasi, silahkan ulangi lagi dari awal
+[2026-02-05 02:28:37] [02:28:37][test1] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 02:28:39] [02:28:39][test1] TARGET FOUND! (ID: 5946393). Booking...
+[2026-02-05 02:28:43] [02:28:43][test1] BOOKING FAILED: booking rejected by server (RC=11): Terjadi masalah pada proses reservasi, silahkan ulangi lagi dari awal
