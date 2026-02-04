@@ -114,7 +114,7 @@ func PromptDateFuture(label string) string {
 func PromptUniqueWorkerName(label string) string {
 	for {
 		name := PromptString(label)
-		filename := filepath.Join("plans", fmt.Sprintf("worker_%s.json", name))
+		filename := filepath.Join("plans", fmt.Sprintf("war_%s.json", name))
 		
 		if _, err := os.Stat(filename); err == nil {
 			fmt.Printf("%sError: Worker dengan nama '%s' sudah ada di folder plans/! Gunakan nama lain.%s\n", utils.ColorRed, name, utils.ColorReset)

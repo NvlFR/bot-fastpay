@@ -205,7 +205,7 @@ func (w *Worker) saveCookieToDisk() {
 
 // BridgeLogin performs the SSO handshake from Loket2 to Tiket
 func (w *Worker) BridgeLogin() error {
-	utils.Eco(fmt.Sprintf("[%d] Bridging Session to Tiket FastPay...\n", w.TaskID), 5*time.Millisecond)
+	// utils.Eco(fmt.Sprintf("[%d] Bridging Session to Tiket FastPay...\n", w.TaskID), 5*time.Millisecond)
 
 	// 1. Get the Redirect Page
 	endpoint := AuthHost + "/main/travel"
@@ -237,7 +237,7 @@ func (w *Worker) BridgeLogin() error {
 	actionUrl = strings.Replace(actionUrl, ".id//login", ".id/login", 1)
 	
 	// 3. Post Token
-	fmt.Printf("[%d] Posting SSO Token to %s...\n", w.TaskID, actionUrl)
+	// fmt.Printf("[%d] Posting SSO Token to %s...\n", w.TaskID, actionUrl)
 	
 	data := url.Values{}
 	data.Set("token_fastravel", token)
@@ -259,7 +259,7 @@ func (w *Worker) BridgeLogin() error {
 	
 	// Check if we got redirected to dashboard or something
 	if strings.Contains(resPost, "Logout") || (len(resPost) > 0 && !strings.Contains(resPost, "mode kunci otomatis")) {
-		utils.Eco(fmt.Sprintf("[%d] Bridge Success!\n", w.TaskID), 0)
+		// utils.Eco(fmt.Sprintf("[%d] Bridge Success!\n", w.TaskID), 0)
 		w.saveCookieToDisk()
 		return nil
 	}
@@ -320,7 +320,7 @@ func (w *Worker) VisitDashboard() error {
 		w.Client.HttpClient.Jar.SetCookies(u, cookies)
 	}
 
-	fmt.Printf("[INFO] Visiting Dashboard (%s) to warm-up session...\n", endpoint)
+	// fmt.Printf("[INFO] Visiting Dashboard (%s) to warm-up session...\n", endpoint)
 	resp, err := w.Client.HttpClient.Do(req)
 	if err != nil {
 		return err
@@ -336,7 +336,7 @@ func (w *Worker) VisitDashboard() error {
 	html := sb.String()
 
 	if strings.Contains(html, "mode kunci otomatis") || strings.Contains(html, "halaman reservasi Anda akan terkunci") {
-		fmt.Printf("[WARN] Dashboard Access: SESSION LOCKED! Saving dump to logs/dashboard_lock_dump.html\n")
+		// fmt.Printf("[WARN] Dashboard Access: SESSION LOCKED! Saving dump to logs/dashboard_lock_dump.html\n")
 		ioutil.WriteFile("logs/dashboard_lock_dump.html", []byte(html), 0644)
 		// Optional: We can return error to trigger re-bridge if the caller handles it
 		return fmt.Errorf("dashboard locked")

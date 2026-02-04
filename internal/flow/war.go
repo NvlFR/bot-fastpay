@@ -30,11 +30,11 @@ func (w *Worker) RunWar(war config.WarWorker) {
 		
 		// Heartbeat every 60s
 		if time.Since(lastPing) > 60*time.Second {
-			fmt.Printf("\n[INFO] Keep-Alive Ping (Pre-War)...\n")
+			// fmt.Printf("\n[INFO] Keep-Alive Ping (Pre-War)...\n")
 			// We can use w.Account context or just searchW placeholder?
 			// Actually w (Master Worker) has the session.
 			if err := w.VisitDashboard(); err != nil {
-				fmt.Printf("[WARN] Keep-Alive Failed: %v\n", err)
+				// fmt.Printf("[WARN] Keep-Alive Failed: %v\n", err)
 			}
 			lastPing = time.Now()
 			// Redraw waiting line
@@ -49,7 +49,7 @@ func (w *Worker) RunWar(war config.WarWorker) {
 	var results []string
 	var mu sync.Mutex
 
-	fmt.Printf("\n[INFO] Spawning %d parallel goroutines...\n", len(war.Data))
+	// fmt.Printf("\n[INFO] Spawning %d parallel goroutines...\n", len(war.Data))
 
 	for i, d := range war.Data {
 		wg.Add(1)
@@ -59,7 +59,7 @@ func (w *Worker) RunWar(war config.WarWorker) {
 			// Log Prefix Helper
 			log := func(msg string) {
 				ts := time.Now().Format("15:04:05")
-				logMsg := fmt.Sprintf("[%s][%s] %s", ts, data.Name, msg)
+				logMsg := fmt.Sprintf("[%s][%s] %s", ts, data.Label, msg)
 				fmt.Println(logMsg)
 				
 				// Write to file for history
@@ -85,8 +85,8 @@ func (w *Worker) RunWar(war config.WarWorker) {
 				Origin:      originVal,
 				Destination: destVal,
 				Date:        data.Date,
-				AdultQuantity: 1, 
-				InfantQuantity: 0,
+				AdultQuantity: data.AdultCount, 
+				InfantQuantity: data.InfantCount,
 			})
 			searchW.SetCookie(w.GetCookie()) // Initial Cookie Share
 			searchW.Stations = w.Stations
@@ -176,14 +176,19 @@ func (w *Worker) RunWar(war config.WarWorker) {
 			if !found {
 				log("TIMEOUT. Target never appeared.")
 				mu.Lock()
-				results = append(results, fmt.Sprintf("%s FAILED: Timeout", data.Name))
+				results = append(results, fmt.Sprintf("%s FAILED: Timeout", data.Label))
 				mu.Unlock()
 				return
 			}
 
 			// b. Book
+			var adultPax []Passenger
+			for _, p := range data.Passengers {
+				adultPax = append(adultPax, Passenger{Name: p.Name, Identity: p.NIK})
+			}
+
 			pax := PassengerData{
-				Adults:      []Passenger{{Name: data.Name, Identity: data.NIK}},
+				Adults:      adultPax,
 				Infants:     []Passenger{},
 				CallerPhone: utils.RandomPhone(),
 			}
@@ -193,16 +198,16 @@ func (w *Worker) RunWar(war config.WarWorker) {
 			if err != nil {
 				log(fmt.Sprintf("BOOKING FAILED: %v", err))
 				mu.Lock()
-				results = append(results, fmt.Sprintf("%s FAILED: %v", data.Name, err))
+				results = append(results, fmt.Sprintf("%s FAILED: %v", data.Label, err))
 				mu.Unlock()
 			} else {
 				log(fmt.Sprintf("[SUCCESS!!!] Code: %s", code))
 				mu.Lock()
-				results = append(results, fmt.Sprintf("%s SUCCESS: %s", data.Name, code))
+				results = append(results, fmt.Sprintf("%s SUCCESS: %s", data.Label, code))
 				mu.Unlock()
 				
 				// Telegram
-				w.SendTelegram(fmt.Sprintf("✅ Booking SUCCESS!\nWorker: %s\nPax: %s\nTrain ID: %s\nCode: %s", war.WorkerName, data.Name, data.TrainID, code))
+				w.SendTelegram(fmt.Sprintf("✅ Booking SUCCESS!\nWorker: %s\nLabel: %s\nTrain ID: %s\nCode: %s", war.WorkerName, data.Label, data.TrainID, code))
 			}
 		}(i, d)
 	}

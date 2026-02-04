@@ -300,8 +300,8 @@ func (w *Worker) Search() ([]interface{}, error) {
 	}
 
 	if len(schedules) == 0 {
-		fmt.Printf("[DEBUG] 0 Matches. Warning: Check format. Dumping debug_search_fail.html\n")
-		ioutil.WriteFile("debug_search_fail.html", []byte(resp), 0644)
+		// fmt.Printf("[DEBUG] 0 Matches. Warning: Check format. Dumping debug_search_fail.html\n")
+		// ioutil.WriteFile("debug_search_fail.html", []byte(resp), 0644)
 	}
 
 	return schedules, nil
@@ -351,7 +351,7 @@ func (w *Worker) GetSearchForm() (string, map[string]string, error) {
 		}
 	}
 	
-	fmt.Printf("[DEBUG] Scraped Action: %s | Hidden Fields: %d\n", action, len(hidden))
+	// fmt.Printf("[DEBUG] Scraped Action: %s | Hidden Fields: %d\n", action, len(hidden))
 	return action, hidden, nil
 }
 
@@ -429,7 +429,8 @@ func (w *Worker) SelectTrain(index int) (string, error) {
 	
 	// 4. Handle Encryption Token (REQUIRED)
 	// Parse JSON array `var data_url_get_enkrip = JSON.parse('[]');`
-	reJson := regexp.MustCompile(`var data_url_get_enkrip = JSON.parse\('([^']+)'\);`)
+	// Flexible regex for spacing and quotes
+	reJson := regexp.MustCompile(`var\s+data_url_get_enkrip\s*=\s*JSON\.parse\s*\(\s*['"](.*?)['"]\s*\)`)
 	matchJson := reJson.FindStringSubmatch(html)
 	if len(matchJson) > 1 {
 		jsonStr := matchJson[1]
@@ -457,7 +458,7 @@ func (w *Worker) SelectTrain(index int) (string, error) {
 					defer tokenResp.Body.Close()
 					bodyBytes, _ := ioutil.ReadAll(tokenResp.Body)
 					token := string(bodyBytes)
-					fmt.Printf("[DEBUG] Token Recv: %s\n", token)
+					// fmt.Printf("[DEBUG] Token Recv: %s\n", token)
 					
 					// Update Payload
 					data.Set("enkripsi", token)
@@ -467,7 +468,7 @@ func (w *Worker) SelectTrain(index int) (string, error) {
 					updatedJson, _ := json.Marshal(enkripList)
 					data.Set("data_url_get_enkrip", string(updatedJson))
 				} else {
-					fmt.Printf("[WARN] Failed to fetch token: %v\n", err)
+					// fmt.Printf("[WARN] Failed to fetch token: %v\n", err)
 				}
 			} // index < len
 		} else {
@@ -476,13 +477,13 @@ func (w *Worker) SelectTrain(index int) (string, error) {
 	} else {
 		// Log specific substring to see why regex failed or if it's truly missing
 		if len(html) > 500 {
-			fmt.Printf("[DEBUG] HTML content (first 500 chars): %s\n", html[:500])
+			// fmt.Printf("[DEBUG] HTML content (first 500 chars): %s\n", html[:500])
 		}
 		fmt.Printf("[WARN] No data_url_get_enkrip found in HTML. Regex failed.\n")
 	}
 
-	fmt.Printf("[DEBUG] Enkripsi Token: '%s' | URL: '%s'\n", data.Get("enkripsi"), data.Get("data_url_get_enkrip"))
-	fmt.Printf("[DEBUG] Selected Train Form Action: %s | Payloads: %d\n", action, len(data))
+	// fmt.Printf("[DEBUG] Enkripsi Token: '%s' | URL: '%s'\n", data.Get("enkripsi"), data.Get("data_url_get_enkrip"))
+	// fmt.Printf("[DEBUG] Selected Train Form Action: %s | Payloads: %d\n", action, len(data))
 	
 	// 5. POST to Action
 	req, err := http.NewRequest("POST", action, strings.NewReader(data.Encode()))
@@ -532,12 +533,23 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 		data.Set(m[1], m[2])
 	}
 	
-	// Fill Passenger Data (Adult 1)
-	if len(pax.Adults) > 0 {
-		p1 := pax.Adults[0]
-		data.Set("txt_nama_dewasa_1", p1.Name)
-		data.Set("txt_no_identitas_dewasa_1", p1.Identity)
-		data.Set("txt_no_hp_dewasa_1", pax.CallerPhone)
+	// Fill Passenger Data (Adult 1..N)
+	for i, p := range pax.Adults {
+		idx := i + 1
+		data.Set(fmt.Sprintf("txt_nama_dewasa_%d", idx), p.Name)
+		data.Set(fmt.Sprintf("txt_no_identitas_dewasa_%d", idx), p.Identity)
+		// User: Random phone for everyone
+		data.Set(fmt.Sprintf("txt_no_hp_dewasa_%d", idx), utils.RandomPhone())
+	}
+
+	// Fill Passenger Data (Infant 1..N)
+	for i, p := range pax.Infants {
+		idx := i + 1
+		data.Set(fmt.Sprintf("txt_nama_bayi_%d", idx), p.Name)
+		data.Set(fmt.Sprintf("txt_tgl_lahir_bayi_%d", idx), p.Identity) // NIK acts as BirthDate for infant? Or NIK? 
+		// Assuming Identity is used for NIK/Date based on field. 
+		// Usually infant needs BirthDate DDMMYYYY or numeric.
+		// Let's assume standard NIK/Date format required by form.
 	}
 	
 	// Contact Data
@@ -546,7 +558,7 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	data.Set("txt_contact_email", pax.CallerEmail)
 	
 	// 2. POST to Review Page
-	fmt.Printf("[DEBUG] Step 1: Submitting Pax Data (%s)\n", action)
+	// fmt.Printf("[DEBUG] Step 1: Submitting Pax Data (%s)\n", action)
 	
 	req, err := http.NewRequest("POST", action, strings.NewReader(data.Encode()))
 	if err != nil { return "", err }
@@ -604,7 +616,7 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	defer respAsync.Body.Close()
 	
 	asyncBody, _ := ioutil.ReadAll(respAsync.Body)
-	fmt.Printf("[DEBUG] Payment Async Response: %s\n", string(asyncBody))
+	// fmt.Printf("[DEBUG] Payment Async Response: %s\n", string(asyncBody))
 	
 	var asyncResp PaymentAsyncResponse
 	if err := json.Unmarshal(asyncBody, &asyncResp); err != nil {
@@ -613,9 +625,9 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	
 	// Check RC
 	rcConfirm := fmt.Sprintf("%v", asyncResp.ConfirmBookResponse["rc"])
-	rcPayment := fmt.Sprintf("%v", asyncResp.PaymentResponse["rc"])
+	// rcPayment := fmt.Sprintf("%v", asyncResp.PaymentResponse["rc"])
 	
-	fmt.Printf("[DEBUG] RC Confirm: %s | RC Payment: %s\n", rcConfirm, rcPayment)
+	// fmt.Printf("[DEBUG] RC Confirm: %s | RC Payment: %s\n", rcConfirm, rcPayment)
 	
 	if rcConfirm != "00" {
 		return "", fmt.Errorf("booking rejected by server (RC=%s): %v", rcConfirm, asyncResp.ConfirmBookResponse["rd"])

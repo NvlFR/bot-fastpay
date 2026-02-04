@@ -5,13 +5,21 @@ import (
 	"io/ioutil"
 )
 
+type Passenger struct {
+	Name string `json:"name"`
+	NIK  string `json:"nik"`
+}
+
 type WarData struct {
+	Label       string `json:"label"` // e.g. "Data 1"
 	TrainID     string `json:"train_id"`
 	Origin      string `json:"origin"`
 	Destination string `json:"destination"`
 	Date        string `json:"date"`
-	Name        string `json:"name"`
-	NIK         string `json:"nik"`
+	
+	Passengers  []Passenger `json:"passengers"`
+	AdultCount  int         `json:"adult"`
+	InfantCount int         `json:"infant"`
 	
 	// New Targeting Logic
 	Mode    string      `json:"mode"` // "ID" or "FILTER"
