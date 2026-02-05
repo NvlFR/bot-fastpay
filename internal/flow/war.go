@@ -202,7 +202,16 @@ func (w *Worker) RunWar(war config.WarWorker) {
 				CallerPhone: utils.RandomPhone(),
 			}
 
-			code, err := searchW.Book(bookingPageHTML, pax) 
+			// War Context for Notification
+			wc := WarContext{
+				WorkerName:     war.WorkerName,
+				WorkerName1:    fmt.Sprintf("%d", idx), // "Nama Wroker 1" -> Maybe ID or Index? Or Name + Index?
+				SearchInterval: fmt.Sprintf("%d ms", spamInterval),
+				TargetTime:     war.TargetTime,
+				IsWar:          true,
+			}
+
+			code, err := searchW.Book(bookingPageHTML, pax, wc) 
 			
 			if err != nil {
 				log(fmt.Sprintf("BOOKING FAILED: %v", err))

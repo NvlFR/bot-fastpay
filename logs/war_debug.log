@@ -52,3 +52,70 @@
 [2026-02-05 11:42:58] [11:42:58][test] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
 [2026-02-05 11:43:02] [11:43:02][test] TARGET FOUND! (ID: 5946003). Booking...
 [2026-02-05 11:43:09] [11:43:09][test] BOOKING FAILED: booking rejected by server (RC=06): SALDO ANDA TIDAK MENCUKUPI
+[2026-02-05 11:58:33] [11:58:33][test] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 11:58:39] [11:58:39][test] TARGET FOUND! (ID: 5946353). Booking...
+[2026-02-05 11:58:47] [11:58:47][test] BOOKING FAILED: booking rejected by server (RC=06): SALDO ANDA TIDAK MENCUKUPI
+[2026-02-05 12:01:36] [12:01:36][test] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 12:01:40] [12:01:40][test] TARGET FOUND! (ID: 5946383). Booking...
+[2026-02-05 12:01:47] [12:01:47][test] BOOKING FAILED: booking rejected by server (RC=06): SALDO ANDA TIDAK MENCUKUPI
+[2026-02-05 12:06:16] [12:06:16][test] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 12:06:19] [12:06:19][test] TARGET FOUND! (ID: 5946183). Booking...
+[2026-02-05 12:06:25] [12:06:25][test] BOOKING FAILED: booking rejected by server (RC=06): SALDO ANDA TIDAK MENCUKUPI
+[2026-02-05 12:09:33] [12:09:33][test] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 12:09:37] [12:09:37][test] TARGET FOUND! (ID: 5946353). Booking...
+[2026-02-05 12:09:45] [12:09:45][test] [SUCCESS!!!] Code: NOTIFIKASI BOT FASTPAY
+
+kode booking: KN29LL9
+Pemesan: 
+Email: 
+Kereta: GAJAHWONG (106B)
+Berangkat: 2026-02-13 - 07:55
+Sampai: 2026-02-13 - 10:56
+Harga per tiket: 382500
+
+dari PSE ke CNP
+
+Expired: 2026-02-05 12:24:39
+
+[2026-02-05 12:19:42] [12:19:42][test] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 12:19:46] [12:19:46][test] TARGET FOUND! (ID: 5946443). Booking...
+[2026-02-05 12:19:53] [12:19:53][test] [SUCCESS!!!] Code: NOTIFIKASI BOT FASTPAY
+
+kode booking: 1E999PN
+Pemesan: 
+Email: 
+Kereta: GAJAHWONG (106B)
+Berangkat: 2026-02-13 - 07:55
+Sampai: 2026-02-13 - 10:56
+Harga per tiket: 382500
+
+dari PSE ke CNP
+
+penumpang: Endah sari
+NIk: 3216086011840008
+
+Expired: 2026-02-05 12:34:48
+
+[2026-02-05 12:52:18] [12:52:18][test] Sniper active. Target: PSE|JAKARTA-PSE-PASAR SENEN -> CNP|CIREBON-CNP-CIREBONPRUJAKAN (13/02/2026)
+[2026-02-05 12:52:24] [12:52:24][test] TARGET FOUND! (ID: 5946203). Booking...
+[2026-02-05 12:52:30] [12:52:30][test] [SUCCESS!!!] Code: NOTIFIKASI BOT FASTPAY
+
+kode booking: VDJ91VQ
+No HP: 081310766756
+Kereta: GAJAHWONG (106B)
+Class: E
+SubClass: ?
+Harga: 382500
+Jam Berangkat: 2026-02-13 - 07:55
+Jam Sampai: 2026-02-13 - 10:56
+Nama Worker War: test helo
+Nama Worker 1: 0
+Jeda Search: 3000 ms
+Set Jam Running: 11:25
+dari PSE ke CNP
+
+penumpang: Endah sari
+NIk: 3216086011840008
+
+Expired: 2026-02-05 13:07:26
+

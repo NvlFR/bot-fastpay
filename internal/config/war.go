@@ -3,6 +3,8 @@ package config
 import (
 	"encoding/json"
 	"io/ioutil"
+	"os"
+	"path/filepath"
 )
 
 type Passenger struct {
@@ -48,7 +50,13 @@ type WarWorker struct {
 	Log        string    `json:"log"`
 }
 
+
 func SaveWarWorker(path string, w WarWorker) error {
+	// Create directory if not exists
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	
 	data, err := json.MarshalIndent(w, "", "  ")
 	if err != nil {
 		return err

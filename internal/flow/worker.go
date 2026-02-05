@@ -118,7 +118,7 @@ func (w *Worker) SetCookie(cookieStr string) {
 					if len(matches) > 1 {
 						extractedUA := matches[1]
 						if extractedUA != "" && extractedUA != w.UserAgent {
-							fmt.Printf("[INFO] Syncing User-Agent from Cookie: %s\n", extractedUA[:30]+"...")
+							// fmt.Printf("[INFO] Syncing User-Agent from Cookie: %s\n", extractedUA[:30]+"...")
 							w.UserAgent = extractedUA
 							// Note: Client.Request uses Header["User-Agent"] which we set from w.UserAgent dynamically
 						}
@@ -523,9 +523,29 @@ type PaymentAsyncResponse struct {
 	PaymentResponse     map[string]interface{} `json:"payment_response"`
 }
 
+// PreCheckResponse matches valid JSON from async pre-check
+type PreCheckResponse struct {
+	Response struct {
+		Data struct {
+			BookingCode string `json:"bookingCode"`
+			TimeLimit   string `json:"timeLimit"`
+		} `json:"data"`
+		RC string `json:"rc"`
+	} `json:"response"`
+}
+
+// WarContext carries extra info for notification
+type WarContext struct {
+	WorkerName     string
+	WorkerName1    string // "Nama Wroker 1" requested
+	SearchInterval string
+	TargetTime     string
+	IsWar          bool
+}
+
 // Book submits the passenger data AND confirms payment to generate booking code
-func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error) {
-	fmt.Println("[INFO] Submitting Passenger Data...")
+func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarContext) (string, error) {
+	// fmt.Println("[INFO] Submitting Passenger Data...")
 	
 	// 1. Parse Form from Booking Page (Passenger Input Page)
 	action := BookingHost + "/index.php/kereta/review_booking_kereta"
@@ -541,16 +561,19 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	// Capture Initial Enkripsi (Fallback)
 	initialEnkripsi := data.Get("enkripsi")
 	if initialEnkripsi != "" {
-		fmt.Printf("[DEBUG] Captured Initial Enkripsi (Len: %d): %s...\n", len(initialEnkripsi), initialEnkripsi[:10])
+		// fmt.Printf("[DEBUG] Captured Initial Enkripsi (Len: %d): %s...\n", len(initialEnkripsi), initialEnkripsi[:10])
 	}
+	
+	// Generate Random Contact Phone (for Notification & Contact Field)
+	randomContactPhone := utils.RandomPhone()
 	
 	// Fill Passenger Data (Adult 1..N)
 	for _, p := range pax.Adults {
 		// FIXED: Use array notation with Add() instead of deprecated numbered fields
 		data.Add("txt_nama_penumpang[]", p.Name)
 		data.Add("txt_ktp_penumpang[]", p.Identity)
-		// User: Random phone for everyone (or specific)
-		data.Add("txt_hp_penumpang[]", utils.RandomPhone())
+		// Use same random phone for all pax to match "The Random Phone"
+		data.Add("txt_hp_penumpang[]", randomContactPhone)
 	}
 
 	// Fill Passenger Data (Infant 1..N)
@@ -558,20 +581,17 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 		data.Add("txt_nama_penumpang_bayi[]", p.Name)
 		data.Add("txt_tgl_lahir_bayi[]", p.Identity) // NIK/Date
 	}
-	// Assuming Identity is used for NIK/Date based on field. 
-	// Usually infant needs BirthDate DDMMYYYY or numeric.
-	// Let's assume standard NIK/Date format required by form.
 	
 	// Contact Data
-	data.Set("txt_contact_name", pax.CallerName)
-	data.Set("txt_contact_phone", pax.CallerPhone)
-	data.Set("txt_contact_email", pax.CallerEmail)
+	data.Set("txt_contact_name", "Pemesanan Bot") // Generic
+	data.Set("txt_contact_phone", randomContactPhone)
+	data.Set("txt_contact_email", "bot@fastpay.id") // Generic valid email
 	
 	// --- STEP 1a: ASYNC PRE-CHECK (Mimic do_submit_ajax) ---
 	// Browser performs this AJAX call first. The server likely initializes the booking session here.
 	
 	preCheckAction := BookingHost + "/index.php/kereta/review_booking_kereta_asynch"
-	fmt.Println("[INFO] Performing Async Pre-Check...")
+	// fmt.Println("[INFO] Performing Async Pre-Check...")
 
 	// Copy data for Async (needs some extra fields that might not be in form)
 	data.Set("pemesan", "") 
@@ -601,7 +621,16 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	
 	// Success! Inject response into 'response_data_async'
 	data.Set("response_data_async", string(bodyPre))
-	fmt.Printf("[INFO] Async Pre-Check Success. Response Len: %d\n", len(bodyPre))
+	// fmt.Printf("[INFO] Async Pre-Check Success. Response Len: %d\n", len(bodyPre))
+	
+	// CAPTURE BOOKING CODE FROM PRE-CHECK
+	var preResp PreCheckResponse
+	var preBookingCode, preTimeLimit string
+	if err := json.Unmarshal(bodyPre, &preResp); err == nil {
+		preBookingCode = preResp.Response.Data.BookingCode
+		preTimeLimit = preResp.Response.Data.TimeLimit
+		// fmt.Printf("[DEBUG] Captured Pre-Check Code: %s | Limit: %s\n", preBookingCode, preTimeLimit)
+	}
 
 	// 2. POST to Review Page
 	// fmt.Printf("[DEBUG] Step 1b: Submitting Main Form (%s)\n", action)
@@ -630,8 +659,69 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 		return "", fmt.Errorf("failed to load review page")
 	}
 
+	// --- PAY LATER STRATEGY (V3.1) ---
+	// Browser Analysis confirms that "Bayar Nanti" is just leaving the page.
+	// The booking is already created at this point (Pre-Check/Review).
+	// We return SUCCESS immediately to avoid voiding the booking via payment_async failure.
+	if preBookingCode != "" {
+		// 1. EXTRACT DATA FOR NOTIFICATION 
+		scrapedData := url.Values{}
+		reHiddenRobust := regexp.MustCompile(`<input[^>]*type=["']?hidden["']?[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["'][^>]*>`)
+		matchesReview := reHiddenRobust.FindAllStringSubmatch(reviewPageHTML, -1)
+		for _, m := range matchesReview { scrapedData.Set(m[1], m[2]) }
+
+		trainName := scrapedData.Get("txt_train_name")
+		price := scrapedData.Get("txt_total_sales")
+		origName := scrapedData.Get("txt_origination_name")
+		destName := scrapedData.Get("txt_destination_name")
+		depDate := scrapedData.Get("txt_departure_date")
+		depTime := scrapedData.Get("txt_departure_time")
+		trainClass := scrapedData.Get("txt_train_class")
+		trainSubClass := scrapedData.Get("txt_train_subclass")
+		
+		if trainClass == "" { trainClass = "?" }
+		if trainSubClass == "" { trainSubClass = "?" }
+		
+		// Station Codes
+		origCode := origName
+		if parts := strings.Split(origName, "-"); len(parts) > 1 { origCode = parts[1] }
+		destCode := destName
+		if parts := strings.Split(destName, "-"); len(parts) > 1 { destCode = parts[1] }
+
+		// 2. CONSTRUCT NOTIFICATION
+		var sbMsg strings.Builder
+		sbMsg.WriteString("NOTIFIKASI BOT FASTPAY (PAY LATER)\n\n")
+		sbMsg.WriteString(fmt.Sprintf("kode booking: %s\n", preBookingCode))
+		sbMsg.WriteString(fmt.Sprintf("No HP: %s\n", pax.CallerPhone))
+		
+		sbMsg.WriteString(fmt.Sprintf("Kereta: %s\n", trainName))
+		sbMsg.WriteString(fmt.Sprintf("Class: %s\n", trainClass))
+		sbMsg.WriteString(fmt.Sprintf("SubClass: %s\n", trainSubClass))
+		sbMsg.WriteString(fmt.Sprintf("Harga: %s\n", price))
+		sbMsg.WriteString(fmt.Sprintf("Jam Berangkat: %s - %s\n", depDate, depTime))
+		
+		if wContext.IsWar {
+			sbMsg.WriteString(fmt.Sprintf("Nama Worker War: %s\n", wContext.WorkerName))
+			sbMsg.WriteString(fmt.Sprintf("Nama Worker 1: %s\n", wContext.WorkerName1))
+			sbMsg.WriteString(fmt.Sprintf("Jeda Search: %s\n", wContext.SearchInterval))
+			sbMsg.WriteString(fmt.Sprintf("Set Jam Running: %s\n", wContext.TargetTime))
+		}
+		
+		sbMsg.WriteString(fmt.Sprintf("dari %s ke %s\n\n", origCode, destCode))
+		
+		for _, p := range pax.Adults {
+			sbMsg.WriteString(fmt.Sprintf("penumpang: %s\n", p.Name))
+			sbMsg.WriteString(fmt.Sprintf("NIk: %s\n\n", p.Identity))
+		}
+		
+		sbMsg.WriteString(fmt.Sprintf("Expired: %s\n", preTimeLimit))
+		
+		// Return Full Message
+		return sbMsg.String(), nil
+	}
+
 	// --- STEP 2: CONFIRM PAYMENT (Async) ---
-	fmt.Println("[INFO] Confirming Booking (Payment Async)...")
+	// fmt.Println("[INFO] Confirming Booking (Payment Async)...")
 	
 	// Extract inputs from Review Page for payment_async
 	scrapedData := url.Values{}
@@ -678,6 +768,8 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 		"txt_nama_pemesan",
 		"txt_hp_pemesan",
 		"txt_email_pemesan",
+		"txt_train_class",
+		"txt_train_subclass",
 	}
 
 	paymentData := url.Values{}
@@ -740,9 +832,9 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	}
 	
 	// Log keys for verification
-	var keys []string
-	for k := range paymentData { keys = append(keys, k) }
-	fmt.Printf("[DEBUG] Payment Async Keys (%d): %v\n", len(keys), keys)
+	// var keys []string
+	// for k := range paymentData { keys = append(keys, k) }
+	// fmt.Printf("[DEBUG] Payment Async Keys (%d): %v\n", len(keys), keys)
 
 	// REMOVED: Enkripsi Check & Refresh Logic (Not needed for payment_async)
 	
@@ -774,48 +866,135 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	
 	// Check RC
 	rcConfirm := fmt.Sprintf("%v", asyncResp.ConfirmBookResponse["rc"])
-	// rcPayment := fmt.Sprintf("%v", asyncResp.PaymentResponse["rc"])
+	rcPayment := fmt.Sprintf("%v", asyncResp.PaymentResponse["rc"])
 	
-	// fmt.Printf("[DEBUG] RC Confirm: %s | RC Payment: %s\n", rcConfirm, rcPayment)
+	// Format bookCode safely
+	bookCode := ""
+	if val, ok := asyncResp.ConfirmBookResponse["book_code"]; ok && val != nil {
+		bookCode = fmt.Sprintf("%v", val)
+	}
+
+	// fmt.Printf("[DEBUG] RC Confirm: %s | RC Payment: %s | Book Code: %s\n", rcConfirm, rcPayment, bookCode)
+
+	// ACCEPTANCE LOGIC:
+	// RC=00: Success
+	// RC=06: Insufficient Balance (But Booking Code might exist -> Pay Later)
 	
-	if rcConfirm != "00" {
-		return "", fmt.Errorf("booking rejected by server (RC=%s): %v", rcConfirm, asyncResp.ConfirmBookResponse["rd"])
+	// Fallback to Pre-Check Code if Payment Response is empty
+	if bookCode == "" || bookCode == "<nil>" {
+		bookCode = preBookingCode
 	}
 	
-	// NOTE: Even if Payment logic fails (insufficient balance), we might still have a booking code in ConfirmBookResponse?
-	// Usually ConfirmBookResponse has `book_code`.
-	// Let's check.
-	// But to get the full receipt page, we must proceed.
+	// Check if we have a valid code now
+	if rcConfirm == "00" || (rcConfirm == "06" && bookCode != "" && bookCode != "UNKNOWN") {
+		// BOOKING SUCCESS (Paid or Unpaid)
+		
+		fmt.Printf("[SUCCESS] Booking Created! Code: %s\n", bookCode)
+		if rcPayment == "00" && rcConfirm == "00" {
+			fmt.Println("[SUCCESS] Payment Successful (Auto-Deducted).")
+		} else {
+			// fmt.Printf("[INFO] Payment Pending/Failed (RC=%s). Handling as 'Bayar Nanti'.\n", rcConfirm)
+		}
+		
+		// --- TELEGRAM NOTIFICATION (Format Request) ---
+		// NOTIFIKASI BOT FASTPAY
+		// kode booking: NWQ9LLY
+		// Pemesan: rudi
+		// Email: ajagowang@gmail.com
+		// Kereta: MATARAM (EKO CD)
+		// Berangkat: 16/03/2026 - 21:40
+		// Sampai: 17/03/2026 - 04:35
+		// Harga per tiket: 480000
+		// dari PSE ke YK
+		// penumpang: Diandra Farel Shadeva
+		// NIk: 3310111307060003
+		// Expired: 30 January pukul 02:38
+		
+		// Extract Details
+		depDate := paymentData.Get("txt_departure_date")
+		depTime := paymentData.Get("txt_departure_time")
+		arrTime := paymentData.Get("txt_arrival_time") // Assuming same day or next day logic needed? Bot just displays what it has.
+		// Review Page doesn't explicitly send "Arrival Date" in hidden fields usually, assuming same date or irrelevant for brief notif.
+		// Check last_booking_page.html: txt_departure_date="2026-02-13".
+		
+		trainName := paymentData.Get("txt_train_name")
+		price := paymentData.Get("txt_total_sales")
+		origName := paymentData.Get("txt_origination_name") // "JAKARTA-PSE-PASAR SENEN"
+		destName := paymentData.Get("txt_destination_name") // "CIREBON-CNP-CIREBON ..."
+		
+		// Parse Station Codes
+		origCode := strings.Split(origName, "-")[1]
+		destCode := strings.Split(destName, "-")[1]
+		
+		// Parse Class/Subclass (Scraped from review page hidden inputs?)
+		// We need to check if we scraped them. `paymentData` has them if we scraped all hidden.
+		// `reHidden` in Step 1 scraped ALL hidden inputs.
+		trainClass := paymentData.Get("txt_train_class") // e.g. E (Eksekutif)
+		trainSubClass := paymentData.Get("txt_train_subclass") // e.g. EKS (Subclass Code)
+		if trainClass == "" { trainClass = "?" }
+		if trainSubClass == "" { trainSubClass = "?" }
+		
+		var sbMsg strings.Builder
+		sbMsg.WriteString("NOTIFIKASI BOT FASTPAY\n\n")
+		sbMsg.WriteString(fmt.Sprintf("kode booking: %s\n", bookCode))
+		// REPLACED Pemesan/Email with Random Phone
+		sbMsg.WriteString(fmt.Sprintf("No HP: %s\n", randomContactPhone)) 
+		
+		sbMsg.WriteString(fmt.Sprintf("Kereta: %s\n", trainName))
+		sbMsg.WriteString(fmt.Sprintf("Class: %s\n", trainClass))
+		sbMsg.WriteString(fmt.Sprintf("SubClass: %s\n", trainSubClass))
+		sbMsg.WriteString(fmt.Sprintf("Harga: %s\n", price))
+		
+		sbMsg.WriteString(fmt.Sprintf("Jam Berangkat: %s - %s\n", depDate, depTime))
+		sbMsg.WriteString(fmt.Sprintf("Jam Sampai: %s - %s\n", depDate, arrTime)) 
+		
+		if wContext.IsWar {
+			sbMsg.WriteString(fmt.Sprintf("Nama Worker War: %s\n", wContext.WorkerName))
+			sbMsg.WriteString(fmt.Sprintf("Nama Worker 1: %s\n", wContext.WorkerName1)) // As requested
+			sbMsg.WriteString(fmt.Sprintf("Jeda Search: %s\n", wContext.SearchInterval))
+			sbMsg.WriteString(fmt.Sprintf("Set Jam Running: %s\n", wContext.TargetTime))
+		}
+		
+		sbMsg.WriteString(fmt.Sprintf("dari %s ke %s\n\n", origCode, destCode))
+		
+		// Loop Pax from Input Struct (Source of Truth)
+		for _, p := range pax.Adults {
+			sbMsg.WriteString(fmt.Sprintf("penumpang: %s\n", p.Name))
+			sbMsg.WriteString(fmt.Sprintf("NIk: %s\n\n", p.Identity))
+		}
+		
+		// Expired
+		limit := fmt.Sprintf("%v", asyncResp.ConfirmBookResponse["time_limit"]) 
+		if limit == "" || limit == "<nil>" { limit = preTimeLimit } // Use Pre-Check Limit
+		if limit == "" { limit = "Cek Aplikasi" }
+		sbMsg.WriteString(fmt.Sprintf("Expired: %s\n", limit))
+		
+		// SEND TELEGRAM
+		// Using existing SendTelegramNotification logic or new call?
+		// Let's use config.SendTelegramNotification which likely exists or we check War logic.
+		// In 'war.go', it calls SendTelegramNotification.
+		// We should call it here or return a formatted string for caller to send?
+		// 'Book' returns (string, error). Caller expects "Booking Code" or "Receipt Page".
+		// We'll return the Booking Code/Message as success string.
+		// AND we can fire the notification here.
+		
+		// We need Telegram ChatID. 'pax' struct has it?
+		// Check PassengerData struct definition.
+		// If not, we might miss it.
+		// 'PassengerData' in 'flow/war.go' usually has it?
+		// Let's check 'config' package or 'war.go'. 
+		// Assuming global config for now.
+		
+		// To be safe, just return the formatted message as the "Result Page" string override?
+		// Or send it if we can.
+		// Let's return the formatted message so 'RunWar' can log it or send it.
+		
+		return sbMsg.String(), nil
+	}
 	
-	// Prepare Final Submit
-	jsonConfirm, _ := json.Marshal(asyncResp.ConfirmBookResponse)
-	jsonPayment, _ := json.Marshal(asyncResp.PaymentResponse)
-	
-	paymentData.Set("confirmbook_response", string(jsonConfirm))
-	paymentData.Set("payment_response", string(jsonPayment))
-	
-	// --- STEP 3: FINAL POST (Payment) ---
-	finalAction := BookingHost + "/index.php/kereta/payment"
-	fmt.Println("[INFO] Finalizing Booking (Step 3)...")
-	
-	reqFinal, _ := http.NewRequest("POST", finalAction, strings.NewReader(paymentData.Encode()))
-	reqFinal.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	reqFinal.Header.Set("Referer", BookingHost + "/index.php/kereta/review_booking_kereta")
-	reqFinal.Header.Set("User-Agent", w.UserAgent)
-	
-	respFinal, err := w.Client.HttpClient.Do(reqFinal)
-	if err != nil { return "", err }
-	defer respFinal.Body.Close()
-	
-	scannerFinal := bufio.NewScanner(respFinal.Body)
-	var sbFinal strings.Builder
-	for scannerFinal.Scan() { sbFinal.WriteString(scannerFinal.Text() + "\n") }
-	finalHTML := sbFinal.String()
-	
-	os.WriteFile("last_booking_result.html", []byte(finalHTML), 0644)
-	
-	return w.ParseBookingReceipt(finalHTML)
+	return "", fmt.Errorf("booking rejected by server (RC=%s): %v", rcConfirm, asyncResp.ConfirmBookResponse["rd"])
 }
+
 
 // ParseBookingReceipt extracts details from the final page
 func (w *Worker) ParseBookingReceipt(html string) (string, error) {
@@ -965,7 +1144,7 @@ func (w *Worker) RunSearchAndBookLoop() {
 			
 			// 2. Book
 			// Logic to use first passenger set from config
-			res, err := w.Book(bookingPage, w.Passengers)
+			res, err := w.Book(bookingPage, w.Passengers, WarContext{IsWar: false})
 			if err != nil {
 				utils.Eco(fmt.Sprintf("Booking Failed: %v\n", err), 0)
 			} else {
@@ -1273,7 +1452,7 @@ func (w *Worker) RunInteractiveBooking() {
 			continue
 		}
 		
-		code, err := w.Book(bookingPage, w.Passengers)
+		code, err := w.Book(bookingPage, w.Passengers, WarContext{IsWar: false})
 		if err != nil {
 			fmt.Printf("Booking Failed: %v\n", err)
 		} else {
