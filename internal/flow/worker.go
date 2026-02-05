@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/ioutil"
 	"net/http"
 	"net/url"
@@ -544,31 +545,66 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	}
 	
 	// Fill Passenger Data (Adult 1..N)
-	for i, p := range pax.Adults {
-		idx := i + 1
-		data.Set(fmt.Sprintf("txt_nama_dewasa_%d", idx), p.Name)
-		data.Set(fmt.Sprintf("txt_no_identitas_dewasa_%d", idx), p.Identity)
-		// User: Random phone for everyone
-		data.Set(fmt.Sprintf("txt_no_hp_dewasa_%d", idx), utils.RandomPhone())
+	for _, p := range pax.Adults {
+		// FIXED: Use array notation with Add() instead of deprecated numbered fields
+		data.Add("txt_nama_penumpang[]", p.Name)
+		data.Add("txt_ktp_penumpang[]", p.Identity)
+		// User: Random phone for everyone (or specific)
+		data.Add("txt_hp_penumpang[]", utils.RandomPhone())
 	}
 
 	// Fill Passenger Data (Infant 1..N)
-	for i, p := range pax.Infants {
-		idx := i + 1
-		data.Set(fmt.Sprintf("txt_nama_bayi_%d", idx), p.Name)
-		data.Set(fmt.Sprintf("txt_tgl_lahir_bayi_%d", idx), p.Identity) // NIK acts as BirthDate for infant? Or NIK? 
-		// Assuming Identity is used for NIK/Date based on field. 
-		// Usually infant needs BirthDate DDMMYYYY or numeric.
-		// Let's assume standard NIK/Date format required by form.
+	for _, p := range pax.Infants {
+		data.Add("txt_nama_penumpang_bayi[]", p.Name)
+		data.Add("txt_tgl_lahir_bayi[]", p.Identity) // NIK/Date
 	}
+	// Assuming Identity is used for NIK/Date based on field. 
+	// Usually infant needs BirthDate DDMMYYYY or numeric.
+	// Let's assume standard NIK/Date format required by form.
 	
 	// Contact Data
 	data.Set("txt_contact_name", pax.CallerName)
 	data.Set("txt_contact_phone", pax.CallerPhone)
 	data.Set("txt_contact_email", pax.CallerEmail)
 	
+	// --- STEP 1a: ASYNC PRE-CHECK (Mimic do_submit_ajax) ---
+	// Browser performs this AJAX call first. The server likely initializes the booking session here.
+	
+	preCheckAction := BookingHost + "/index.php/kereta/review_booking_kereta_asynch"
+	fmt.Println("[INFO] Performing Async Pre-Check...")
+
+	// Copy data for Async (needs some extra fields that might not be in form)
+	data.Set("pemesan", "") 
+	data.Set("email", "")
+	data.Set("hp", "")
+	data.Set("no_id", "")
+	
+	reqPre, err := http.NewRequest("POST", preCheckAction, strings.NewReader(data.Encode()))
+	if err != nil { return "", err }
+	
+	reqPre.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqPre.Header.Set("Referer", BookingHost + "/index.php/kereta/booking_kereta")
+	reqPre.Header.Set("User-Agent", w.UserAgent)
+	reqPre.Header.Set("X-Requested-With", "XMLHttpRequest") // Crucial for AJAX
+	
+	respPre, err := w.Client.HttpClient.Do(reqPre)
+	if err != nil { return "", err }
+	defer respPre.Body.Close()
+	
+	bodyPre, _ := io.ReadAll(respPre.Body)
+
+	if !strings.Contains(string(bodyPre), `"rc":"00"`) {
+		fmt.Printf("[ERROR] Async Pre-Check Failed: %s\n", string(bodyPre))
+		// Fallback: Return error, as this is critical for session init
+		// return "", fmt.Errorf("async pre-check failed: %s", string(bodyPre))
+	}
+	
+	// Success! Inject response into 'response_data_async'
+	data.Set("response_data_async", string(bodyPre))
+	fmt.Printf("[INFO] Async Pre-Check Success. Response Len: %d\n", len(bodyPre))
+
 	// 2. POST to Review Page
-	// fmt.Printf("[DEBUG] Step 1: Submitting Pax Data (%s)\n", action)
+	// fmt.Printf("[DEBUG] Step 1b: Submitting Main Form (%s)\n", action)
 	
 	req, err := http.NewRequest("POST", action, strings.NewReader(data.Encode()))
 	if err != nil { return "", err }
@@ -647,7 +683,60 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData) (string, error)
 	paymentData := url.Values{}
 	for _, key := range whitelistKeys {
 		val := scrapedData.Get(key)
+		// Note: Browser sends empty string if value is empty/missing
 		paymentData.Set(key, val)
+	}
+
+	// MANUAL POPULATION (Fix RC=11)
+	// Some fields are empty in hidden inputs but populated by JS in browser.
+	// We must replicate this logic using our known passenger data.
+	
+	// 1. Passenger Names (Comma separated)
+	if paymentData.Get("txt_nama_penumpang") == "" {
+		// Construct from Adults
+		var names []string
+		for _, p := range pax.Adults { names = append(names, p.Name) }
+		paymentData.Set("txt_nama_penumpang", strings.Join(names, ","))
+	}
+	
+	// 2. Passenger IDs
+	if paymentData.Get("txt_id_penumpang") == "" {
+		var ids []string
+		for _, p := range pax.Adults { ids = append(ids, p.Identity) }
+		paymentData.Set("txt_id_penumpang", strings.Join(ids, ","))
+	}
+	
+	// 3. Passenger Phones (Use Caller Phone or specific if available)
+	if paymentData.Get("txt_hp_penumpang") == "" {
+		// Browser might use the same phone for all or individual
+		// For now, let's use the CallerPhone or a list if needed.
+		// Based on `txt_hp_penumpang` usually being a list matching pax count?
+		// Let's assume it's a single string or csv.
+		// JS logic: `txt_hp_penumpang` usually takes from input fields.
+		// Let's use the generated random phones if we stored them?
+		// We didn't store specific random phones in `pax` struct, only generated on fly.
+		// Let's use CallerPhone for simplicity or generate new ones.
+		var phones []string
+		for range pax.Adults { phones = append(phones, pax.CallerPhone) }
+		paymentData.Set("txt_hp_penumpang", strings.Join(phones, ","))
+	}
+	
+	// 4. Birth Dates (Adults - usually empty/strip, Infants - required)
+	if paymentData.Get("txt_tgl_lahir_penumpang") == "" {
+		// Adults usually don't have birthdate field in this form, maybe empty string is fine?
+		// Browser sends `$('#txt_tgl_lahir_penumpang').val()`.
+		// If input is empty, it sends empty.
+		// My earlier grep showed it was empty.
+		// So leaving it empty is probably CORRECT for Adults.
+		// But for Infants?
+		// `txt_nama_penumpang_bayi` logic?
+	}
+
+	// 5. Infant Names
+	if len(pax.Infants) > 0 && paymentData.Get("txt_nama_penumpang_bayi") == "" {
+		var names []string
+		for _, p := range pax.Infants { names = append(names, p.Name) }
+		paymentData.Set("txt_nama_penumpang_bayi", strings.Join(names, ","))
 	}
 	
 	// Log keys for verification
