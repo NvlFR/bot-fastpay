@@ -471,7 +471,15 @@ func (w *Worker) SelectTrain(index int) (string, error) {
 				} else {
 					// fmt.Printf("[WARN] Failed to fetch token: %v\n", err)
 				}
-			} // index < len
+			} else if len(enkripList) == 0 {
+				// [PHASE 4] PRODUCTION MODE (Direct Booking)
+				// If list is empty, it means we are in production/bypass mode.
+				// We must remove the encryption keys and append device=mobile.
+				fmt.Println("[INFO] Production Mode Detected (No Encryption Tokens). Switching to Direct Booking.")
+				data.Del("enkripsi")
+				data.Del("data_url_get_enkrip")
+				action += "?device=mobile"
+			}
 		} else {
 			fmt.Printf("[WARN] Failed to parse enc json: %v\n", err)
 		}
@@ -655,7 +663,7 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	os.WriteFile("last_review_page.html", []byte(reviewPageHTML), 0644)
 	
 	// Check if we are on Review Page
-	if !strings.Contains(reviewPageHTML, "frm_review_boking") {
+	if !strings.Contains(reviewPageHTML, "frm_bookin_kereta") {
 		return "", fmt.Errorf("failed to load review page")
 	}
 

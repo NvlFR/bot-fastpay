@@ -7,6 +7,7 @@ import (
 	"io/ioutil"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -229,17 +230,16 @@ func (w *Worker) BridgeLogin() error {
 	}
 
 	// 2. Extract Token and Action
-	// Token: name="token_fastravel" value='"..."'
-	if !strings.Contains(res, "token_fastravel") {
-		return fmt.Errorf("bridge token not found in response")
+	// Token: name="token_fastravel" value="..."
+	// Use Regex for robustness
+	reToken := regexp.MustCompile(`name=["']token_fastravel["'][^>]*value=["']([^"']+)["']`)
+	matchToken := reToken.FindStringSubmatch(res)
+	if len(matchToken) < 2 {
+		// Dump for debug
+		ioutil.WriteFile("logs/bridge_fail_dump.html", []byte(res), 0644)
+		return fmt.Errorf("bridge token not found in response (dump saved)")
 	}
-	
-	tokenStart := strings.Index(res, "value='\"") + 8
-	tokenEnd := strings.Index(res[tokenStart:], "\"'")
-	if tokenStart == -1 || tokenEnd == -1 {
-		return fmt.Errorf("failed to parse token")
-	}
-	token := res[tokenStart : tokenStart+tokenEnd]
+	token := matchToken[1]
 	
 	// Action: action="..."
 	actionStart := strings.Index(res, "action=\"") + 8
