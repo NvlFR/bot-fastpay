@@ -21,9 +21,13 @@ func AddWarWorker(activeAccount *config.Account) {
 	workerName := PromptUniqueWorkerName(fmt.Sprintf("\n%sMasukan Nama Worker War (File Name) :: %s", utils.ColorWhite, utils.ColorYellow))
 
 	// 2. Global Settings
-	count := PromptIntRange("Mau bikin berapa data worker? (ex: 3) :: ", 1, 100)
-	interval := PromptInt("Jeda search antar data worker detik (ex: 3) [Default 1s] :: ")
-	if interval == 0 { interval = 1 }
+	count := PromptIntRange("Mau bikin berapa data pesanan? (ex: 3) :: ", 1, 100)
+	
+	interval := 1
+	if count > 1 {
+		interval = PromptInt("Jeda search antar data pesanan detik (ex: 3) [Default 1s] :: ")
+		if interval == 0 { interval = 1 }
+	}
 	intervalMs := interval * 1000 // Convert to ms
 	
 	targetTime := PromptString("Set jam running (00:00:00) :: ")
@@ -35,11 +39,11 @@ func AddWarWorker(activeAccount *config.Account) {
 	// 3. Loop Data
 	for i := 1; i <= count; i++ {
 		fmt.Printf("\n--- DATA %d ---\n", i)
-		label := PromptString(fmt.Sprintf("Nama worker %d (ex: data %d) :: ", i, i))
+		label := fmt.Sprintf("data %d", i)
 		
 		// Trip Details
-		origin := PromptStationSelection("Stasiun Keberangkatan (Code/City) :: ", stations)
-		dest := PromptStationSelection("Stasiun Tujuan (Code/City)        :: ", stations)
+		origin := PromptStationSelection("Asal (Index/Code/City) :: ", stations)
+		dest := PromptStationSelection("Tujuan (Index/Code/City) :: ", stations)
 		
 		trainName := strings.ToUpper(PromptString("Masukan nama kereta :: "))
 		className := strings.ToUpper(PromptString("Class kereta (EKO/EKS/BIS) :: "))
@@ -104,10 +108,10 @@ func AddWarWorker(activeAccount *config.Account) {
 		return
 	}
 
-	fmt.Printf("\n%s[SUCCESS] Data berhasil disimpan: %s%s\n", utils.ColorGreen, filename, utils.ColorReset)
+	fmt.Printf("\n%s[SUCCESS] Data berhasil disimpan%s\n", utils.ColorGreen, utils.ColorReset)
 	
 	// 5. Launch Option
-	if PromptYN("Launch cmd sekarang? (y/n)") {
+	if PromptYN("Launch cmd sekarang?") {
 		SpawnWarWorker(filename, activeAccount.PhoneNumber)
 	}
 }
@@ -178,7 +182,7 @@ func SpawnWarWorker(jsonFile string, phone string) {
 		}
 	}
 	cmd.Start()
-	fmt.Println("[INFO] War Worker Launched in new window.")
+	fmt.Println("War Worker Launched.")
 }
 
 // RunWarFromLoad is called by flag -war
@@ -212,8 +216,8 @@ func RunWarFromLoad(path string, activeAccount config.Account) {
 	}
 	
 	// Load Stations for proper search formatting
-	if err := w.LoadStations("stations.json"); err != nil {
-		fmt.Printf("[WAR] Warning: Failed to load stations.json: %v\n", err)
+	if err := w.LoadStations("data/stations.json"); err != nil {
+		fmt.Printf("[WAR] Warning: Failed to load data/stations.json: %v\n", err)
 	}
 
 	w.RunWar(war)

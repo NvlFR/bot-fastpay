@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io/ioutil"
 	"net/http"
+	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"bot_kai/internal/config"
@@ -37,8 +39,8 @@ func RunWorker(cfg flow.TaskConfig) {
 	worker := flow.NewWorker(1, acc, cfg)
 	
 	// Load Stations Map
-	if err := worker.LoadStations("stations.json"); err != nil {
-		fmt.Printf("Warning: Failed to load stations.json: %v. Search might fail.\n", err)
+	if err := worker.LoadStations("data/stations.json"); err != nil {
+		fmt.Printf("Warning: Failed to load data/stations.json: %v. Search might fail.\n", err)
 	}
 
 	// Restore Session
@@ -68,8 +70,8 @@ func promptOrRandom(input string, random string) string {
 }
 
 type Station struct {
-	Name string `json:"station_name"`
 	Code string `json:"station_code"`
+	Name string `json:"station_name"`
 	City string `json:"city"`
 }
 
@@ -101,10 +103,24 @@ func RunWorkerFromLoad(path string) {
 	fmt.Printf("Timer: %s\n", state.TargetTime)
 	
 	// Initialize
-	cookieBytes, _ := ioutil.ReadFile("logs/active_cookie.txt")
+	var cookieStr string
+	var uaStr string
+
+	sessionBytes, err := ioutil.ReadFile("logs/active_session.json")
+	if err == nil && len(sessionBytes) > 0 {
+		var sessionData map[string]string
+		if err := json.Unmarshal(sessionBytes, &sessionData); err == nil {
+			cookieStr = sessionData["cookie"]
+			uaStr = sessionData["ua"]
+		}
+	}
+
 	acc := config.Account{Email: cfg.Email}
 	worker := flow.NewWorker(1, acc, cfg)
-	worker.SetCookie(string(cookieBytes))
+	
+	if cookieStr != "" { worker.SetCookie(cookieStr) }
+	if uaStr != "" { worker.UserAgent = uaStr }
+	
 	worker.Passengers = state.Passengers
 
 	// Wait Timer
@@ -131,22 +147,40 @@ func RunWorkerFromLoad(path string) {
 }
 
 func getStations() ([]Station, error) {
-	// From Pastebin as per PHP
-	resp, err := http.Get("https://pastebin.com/raw/Fu0Dd5PF")
-	if err != nil {
-		return nil, err
+	// Try loading from local data/stations.json FIRST (More reliable for codes like PSE)
+	if data, err := os.ReadFile("data/stations.json"); err == nil {
+		var stationMap map[string]string
+		if err := json.Unmarshal(data, &stationMap); err == nil {
+			var stations []Station
+			for code, full := range stationMap {
+				// Map usually looks like: "PSE": "PSE|JAKARTA-PSE-PASAR SENEN"
+				parts := strings.Split(full, "|")
+				name := full
+				if len(parts) > 1 {
+					// Clean up name: JAKARTA-PSE-PASAR SENEN -> PASAR SENEN
+					subParts := strings.Split(parts[1], "-")
+					if len(subParts) > 2 {
+						name = subParts[2]
+					}
+				}
+				stations = append(stations, Station{
+					Code: code,
+					Name: name,
+				})
+			}
+			sort.Slice(stations, func(i, j int) bool { return stations[i].Name < stations[j].Name })
+			return stations, nil
+		}
 	}
+
+	// Fallback to Pastebin if local file is missing/broken
+	resp, err := http.Get("https://pastebin.com/raw/Fu0Dd5PF")
+	if err != nil { return nil, err }
 	defer resp.Body.Close()
 
 	var stations []Station
-	if err := json.NewDecoder(resp.Body).Decode(&stations); err != nil {
-		return nil, err
-	}
+	if err := json.NewDecoder(resp.Body).Decode(&stations); err != nil { return nil, err }
 	
-	// Sort by name
-	sort.Slice(stations, func(i, j int) bool {
-		return stations[i].Name < stations[j].Name
-	})
-
+	sort.Slice(stations, func(i, j int) bool { return stations[i].Name < stations[j].Name })
 	return stations, nil
 }

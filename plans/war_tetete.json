@@ -1,18 +1,18 @@
 {
-  "worker_name": "test123",
-  "target_time": "12:32:00",
-  "spam_interval": 3000,
+  "worker_name": "tetete",
+  "target_time": "05:03:00",
+  "spam_interval": 1000,
   "data": [
     {
-      "label": "saat",
+      "label": "data 1",
       "train_id": "",
-      "origin": "CKR",
-      "destination": "KT",
-      "date": "13/02/2026",
+      "origin": "PSE",
+      "destination": "CNP",
+      "date": "20/02/2026",
       "passengers": [
         {
-          "name": "FIAUR",
-          "nik": "1234512345123454"
+          "name": "asdasdasdas",
+          "nik": "1231231231231231"
         }
       ],
       "adult": 1,
@@ -22,7 +22,7 @@
         "train_name_keyword": "BENGAWAN",
         "class": "EKO",
         "subclass": "C",
-        "min_time": "09:00",
+        "min_time": "07:00",
         "max_time": "12:00",
         "min_price": 50000,
         "max_price": 100000

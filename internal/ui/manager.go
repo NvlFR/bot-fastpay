@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	accountsFile = "accounts.json"
+	accountsFile = "data/accounts.json"
 	scanner      = bufio.NewScanner(os.Stdin)
 )
 
@@ -27,7 +27,7 @@ func RunManager() {
 
 	// 1. Account Manager Loop
 	for {
-		utils.Eco(fmt.Sprintf("\n%s=== ACCOUNT MANAGER V1.0 (FastPay) ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
+		utils.Eco(fmt.Sprintf("\n%s=== ACCOUNT MANAGER V3.0 (FastPay) ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
 		fmt.Println("Pilih Akun:")
 		fmt.Println("")
 
@@ -70,8 +70,7 @@ func RunManager() {
 		} else if choice > 0 && choice <= len(accounts) {
 			activeAccount = &accounts[choice-1]
 			
-			// Check for existing session (JSON)
-			fmt.Printf("[DEBUG] Checking for saved session in logs/active_session.json...\n")
+			// 1.1 Check for existing session (JSON)
 			sessionBytes, err := ioutil.ReadFile("logs/active_session.json")
 			if err == nil && len(sessionBytes) > 0 {
 				var sessionData map[string]string
@@ -79,36 +78,45 @@ func RunManager() {
 					cookieStr := sessionData["cookie"]
 					uaStr := sessionData["ua"]
 					
-					fmt.Printf("[DEBUG] Found Saved Session! Cookie Len: %d | UA: %s\n", len(cookieStr), uaStr[:20]+"...")
-					
 					wCheck := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
 					wCheck.SetCookie(cookieStr)
-					if uaStr != "" { wCheck.UserAgent = uaStr } // Restore Persistent UA
+					if uaStr != "" { wCheck.UserAgent = uaStr }
 					
 					fmt.Printf("[%s] Checking existing session... ", utils.ColorYellow)
 					if err := wCheck.CheckSession(); err == nil {
 						fmt.Printf("%sValid! Resuming...%s\n", utils.ColorGreen, utils.ColorReset)
 						break
 					} else {
-						fmt.Printf("%sExpired/Invalid (%v). Re-login...%s\n", utils.ColorRed, err, utils.ColorReset)
+						fmt.Printf("%sExpired/Invalid. Re-login...%s\n", utils.ColorRed, utils.ColorReset)
 					}
-				} else {
-					fmt.Printf("[DEBUG] Failed to parse session JSON: %v\n", err)
 				}
-			} else {
-				fmt.Printf("[DEBUG] No saved session found (Err: %v, Len: %d)\n", err, len(sessionBytes))
 			}
 
-			// LOGIN LOGIC (Fallback)
-			worker := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
+			// 1.2 Session Validation / Login Fallback
+			fmt.Printf("[%s] Pilih Metode Login:%s\n", utils.ColorYellow, utils.ColorReset)
+			fmt.Println("1. Lanjutkan Login (Manual/OTP)")
+			fmt.Println("2. Import Browser Session (Skip OTP)")
 			
+			loginMethod := PromptIntRange("   Pilihan :: ", 1, 2)
+			
+			if loginMethod == 2 {
+				PromptImportSession(activeAccount)
+				sessionBytes, _ := ioutil.ReadFile("logs/active_session.json")
+				if len(sessionBytes) > 0 {
+					fmt.Println("Session imported successfully.")
+					break
+				}
+				continue
+			}
+
+			// LOGIN LOGIC (Pake OTP)
+			worker := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
 			err = worker.Login()
 			if err != nil {
 				fmt.Printf("%sLogin Gagal: %v%s\n", utils.ColorRed, err, utils.ColorReset)
 				continue
 			}
-			
-			break // Go to Main Menu
+			break 
 		}
 	}
 
@@ -120,8 +128,8 @@ func RunManager() {
 		utils.Eco(fmt.Sprintf("\n%s=== MENU UTAMA ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
 		fmt.Println("1. add new worker H-45")
 		fmt.Println("2. list worker H-45")
-		fmt.Println("3. Logout")
-		fmt.Println("T. testing(script)")
+		fmt.Println("3. Spam Check Out")
+		fmt.Println("4. Logout")
 		
 		fmt.Printf("   %sPilih Menu :: %s", utils.ColorYellow, utils.ColorReset)
 		
@@ -134,51 +142,16 @@ func RunManager() {
 		case "2":
 			ListWarWorkers(activeAccount)
 		case "3":
+			PromptSpamCheckout(activeAccount)
+		case "4":
 			// Logout - Broadcasting Shutdown Signal
 			fmt.Println("Broadcasting exit signal to all workers...")
 			ioutil.WriteFile("logs/logout.lock", []byte("shutdown"), 0644)
-			time.Sleep(3 * time.Second)
+			time.Sleep(2 * time.Second)
 			os.Remove("logs/logout.lock")
-			os.Remove("logs/active_session.json") // Clear session
-			fmt.Println("Berhasil Logout. Tabs closed.")
+			os.Remove("logs/active_session.json")
+			fmt.Println("Berhasil Logout. Semua tab akan tertutup.")
 			os.Exit(0)
-		case "t":
-			// TESTING MENU
-			fmt.Println("\n=== TESTING MENU ===")
-			fmt.Println("1. Scrape Schedules (CSV)")
-			fmt.Println("2. Test Concurrency (POC)")
-			fmt.Println("3. Legacy Regular Worker (Add)")
-			fmt.Println("4. Legacy Regular Worker (List)")
-			fmt.Println("C. Cancel")
-			
-			subChoice := PromptString("Pilih Test :: ")
-			switch subChoice {
-			case "1":
-				// Scrape Logic from old case 4
-				// ... (Keeping reuse by calling a method if refactored, or inline)
-				// Inline scrape logic for now (copied from old case 4)
-				fmt.Println("\n=== SCRAPE SCHEDULES (CSV) ===")
-				stations, err := getStations()
-				if err != nil { fmt.Printf("Error: %v\n", err); continue }
-				origin := PromptStationSelection("Origin (Index/Code/City) :: ", stations)
-				dest := PromptStationSelection("Destination (Index/Code/City) :: ", stations)
-				startDate := PromptDateFuture("Start Date (DD/MM/YYYY) :: ")
-				days := PromptIntRange("Duration (Days) [1-30] :: ", 1, 30)
-				w := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
-				cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
-				if len(cookieBytes) > 0 { w.SetCookie(strings.TrimSpace(string(cookieBytes))) }
-				if err := w.ScrapeRange(origin, dest, startDate, days); err != nil { fmt.Printf("Scrape Failed: %v\n", err) }
-				PromptString("\nPress Enter...")
-			case "2":
-				// Concurrency from old case 5
-				fmt.Println("\n=== CONCURRENCY TEST (POC) ===")
-				conc := PromptIntRange("Parallel Workers (1-20) :: ", 1, 20)
-				w := flow.NewWorker(0, *activeAccount, flow.TaskConfig{})
-				cookieBytes, _ := ioutil.ReadFile("active_cookie.txt")
-				if len(cookieBytes) > 0 { w.SetCookie(strings.TrimSpace(string(cookieBytes))) }
-				w.TestConcurrency(conc)
-				PromptString("\nPress Enter...")
-			}
 		}
 	}
 }
@@ -251,8 +224,86 @@ func spawnWorkerV2(name, org, des, date, adult, infant, code, class, subclass, e
 	}
 }
 
-// Deprecated: spawnWorker (Old)
-func spawnWorker(tab, delay, email string) {
-    // ... kept for reference or removed
+func PromptSpamCheckout(acc *config.Account) {
+	fmt.Println("\n--- SETUP SPAM CHECKOUT ---")
+	tab := PromptString("ID Tab (e.g. 1): ")
+	interval := PromptIntRange("Interval (detik) [1-60]: ", 1, 60)
+	
+	SpawnSpamCheckout(tab, interval, acc.PhoneNumber)
 }
+
+func SpawnSpamCheckout(tab string, interval int, phone string) {
+	bin, err := os.Executable()
+	if err != nil {
+		bin = "./bot_app"
+		if runtime.GOOS == "windows" { bin = "bot_app.exe" }
+	}
+
+	args := []string{
+		"-spam-checkout",
+		"-tab", tab,
+		"-interval", fmt.Sprintf("%d", interval),
+		"-phone", phone,
+	}
+
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		runArgs := []string{"/C", "start", "Spam-" + tab, "cmd", "/k", bin}
+		runArgs = append(runArgs, args...)
+		cmd = exec.Command("cmd", runArgs...)
+	} else {
+		cmdStr := fmt.Sprintf("'%s' %s; exec bash", bin, strings.Join(args, " "))
+		if _, err := exec.LookPath("gnome-terminal"); err == nil {
+			cmd = exec.Command("gnome-terminal", "--", "bash", "-c", cmdStr)
+		} else {
+			cmd = exec.Command("xterm", "-e", cmdStr)
+		}
+	}
+	cmd.Start()
+	fmt.Printf("[INFO] Tab %s launched.\n", tab)
+}
+func PromptImportSession(acc *config.Account) {
+	fmt.Println("\n--- IMPORT BROWSER SESSION ---")
+	fmt.Println("1. Buka browser, Login ke Loket2 Fastpay.")
+	fmt.Println("2. Buka DevTools (F12) -> Network -> Refresh.")
+	fmt.Println("3. Cari request ke 'loket2-fastpay.bmsecure.id'.")
+	fmt.Println("4. Copy 'Cookie' header.")
+	fmt.Println("5. Copy 'User-Agent' header.")
+	fmt.Println("")
+
+	cookie := PromptString("Paste Cookie     :: ")
+	ua := PromptString("Paste User-Agent :: ")
+
+	if cookie == "" || ua == "" {
+		fmt.Println("[FAIL] Data tidak boleh kosong.")
+		return
+	}
+
+	SaveImportedSession(cookie, ua)
+	fmt.Println("\n[SUCCESS] Session saved to logs/active_session.json")
+
+	// Verify with Bridge
+	fmt.Print("Verifying session (Bridging)... ")
+	w := flow.NewWorker(0, config.Account{}, flow.TaskConfig{})
+	w.UserAgent = ua
+	w.SetCookie(cookie)
+
+	if err := w.BridgeLogin(); err != nil {
+		fmt.Printf("\n%s[WARN] Bridge Verification Failed: %v%s\n", utils.ColorRed, err, utils.ColorReset)
+		fmt.Println("Pastikan User-Agent dan Cookie yang anda masukkan benar.")
+	} else {
+		fmt.Printf("%s[OK] Bridge Successful!%s\n", utils.ColorGreen, utils.ColorReset)
+	}
+	PromptEnter("\nSelesai. Enter untuk kembali ke menu...")
+}
+
+func SaveImportedSession(cookie, ua string) {
+	sessionData := map[string]string{
+		"cookie": cookie,
+		"ua":     ua,
+	}
+	bytes, _ := json.MarshalIndent(sessionData, "", "  ")
+	ioutil.WriteFile("logs/active_session.json", bytes, 0644)
+}
+
 

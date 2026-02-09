@@ -104,10 +104,17 @@ func (w *Worker) SetCookie(cookieStr string) {
 				Name: kv[0], 
 				Value: kv[1], 
 				Path: "/", 
-				Domain: ".bmsecure.id", // Wildcard domain
+				Domain: u.Hostname(), 
 			})
 			
-			// Extract User-Agent from ci_session
+			// If it's tiket domain, apply there too if we are forcing it
+			if strings.Contains(kv[0], "ci_session") && strings.Contains(kv[1], "token_fastravel") {
+				uTiket, _ := url.Parse(BookingHost)
+				cookiesTiket := []*http.Cookie{
+					{Name: kv[0], Value: kv[1], Path: "/", Domain: uTiket.Hostname()},
+				}
+				w.Client.HttpClient.Jar.SetCookies(uTiket, cookiesTiket)
+			}
 			if strings.Contains(kv[0], "ci_session") {
 				val, err := url.QueryUnescape(kv[1])
 				if err == nil {
@@ -240,69 +247,111 @@ func (w *Worker) Search() ([]interface{}, error) {
 	// Check Session Lock
 	if strings.Contains(resp, "mode kunci otomatis") || strings.Contains(resp, "halaman reservasi Anda akan terkunci") {
 		utils.Eco("SESSION LOCKED! Re-bridging session...", 0)
-		w.BridgeLogin() // Force re-login
-		return nil, fmt.Errorf("SESSION_LOCKED")
+		if err := w.BridgeLogin(); err != nil {
+			return nil, fmt.Errorf("SESSION_LOCKED: Bridge failed: %v", err)
+		}
+		// RE-SEARCH ONCE
+		return w.Search() 
 	}
 
 	if !strings.Contains(resp, "Hasil Pencarian") && !strings.Contains(resp, "booking_kereta") {
 		return nil, fmt.Errorf("search failed or redirected (No Result / Form).")
 	}
 
-	// PARSE SCHEDULES (New Logic: Split by btn-action as forms are commented out)
+	// PARSE SCHEDULES (Switch to row-based splitting for ID stability and data integrity)
 	var schedules []interface{}
-	// Split by "btn-action" div which wraps the inputs
-	blocks := strings.Split(resp, "class=\"btn-action\"")
+	
+	// Split by row container. FastPay uses <tr ... role="row">
+	blocks := strings.Split(resp, "<tr")
 	
 	for i, f := range blocks {
-		if i == 0 { continue } // Skip header garbage
+		if i == 0 { continue } // Header
 		
-		// Check if this block has train data (inputs)
-		if strings.Contains(f, "txt_train_no") {
-			// CHECK AVAILABILITY: Skip if button is disabled or "Tidak Tersedia" or "Kursi Habis"
-			// FastPay keeps the form inputs but disables the button for full trains.
-			if strings.Contains(f, "disabled=\"disabled\"") || strings.Contains(f, "Tidak Tersedia") || strings.Contains(f, "Kursi Habis") {
-				continue // Skip this train, it's not bookable
-			}
+		// Ensure it's a data row (contains booking form/inputs)
+		if !strings.Contains(f, "txt_train_no") {
+			continue
+		}
 
-			sched := make(map[string]interface{})
-			
-			// Extract all input tags
-			reInput := regexp.MustCompile(`<input[^>]+>`)
-			inputTags := reInput.FindAllString(f, -1)
-			
-			reName := regexp.MustCompile(`name="([^"]+)"`)
-			reValue := regexp.MustCompile(`value="([^"]*)"`)
-			
-			for _, tag := range inputTags {
-				name := ""
-				nameMatch := reName.FindStringSubmatch(tag)
-				if len(nameMatch) > 1 { name = nameMatch[1] }
-				
-				val := ""
-				valMatch := reValue.FindStringSubmatch(tag)
-				if len(valMatch) > 1 { val = valMatch[1] }
-				
-				if name == "" { continue }
-				
-				key := strings.ToLower(name)
-				if strings.Contains(key, "train_name") || key == "kereta" { sched["train_name"] = val }
-				if strings.Contains(key, "train_class") || key == "kelas" { sched["class"] = val }
-				if strings.Contains(key, "train_subclass") { sched["subclass"] = val } 
-				if strings.Contains(key, "harga_dewasa") || key == "harga" { sched["price"] = val }
-				if strings.Contains(key, "departure_time") || key == "jam_berangkat" { sched["dep_time"] = val }
-				if strings.Contains(key, "arrival_time") || key == "jam_tiba" { sched["arv_time"] = val }
-				if strings.Contains(key, "train_no") { sched["train_no"] = val }
+		sched := make(map[string]interface{})
+		
+		// 1. Extract Quota (Sisa Kursi) from HTML text
+		reQuota := regexp.MustCompile(`<p[^>]*class=["']clock blue["'][^>]*>([\d\s]+)</p>`)
+		matchQuota := reQuota.FindStringSubmatch(f)
+		if len(matchQuota) > 1 {
+			sched["quota"] = strings.TrimSpace(matchQuota[1])
+		} else {
+			sched["quota"] = "0"
+		}
+
+		// 2. Extract Train Info from text tags (Name, Class, Time)
+		// These are more stable than form inputs sometimes.
+		reTrainName := regexp.MustCompile(`<p[^>]*class=["']kereta["'][^>]*>([^<]+)</p>`)
+		if m := reTrainName.FindStringSubmatch(f); len(m) > 1 {
+			// Extract just the name, removing trailing (ID) if present
+			val := strings.TrimSpace(m[1])
+			if idx := strings.LastIndex(val, "("); idx > 0 {
+				val = strings.TrimSpace(val[:idx])
 			}
-			
-			if _, ok := sched["train_no"]; ok {
-				schedules = append(schedules, sched)
+			sched["train_name"] = val
+		}
+
+		reBandara := regexp.MustCompile(`<p[^>]*class=["']bandara["'][^>]*>([^<]+)</p>`)
+		bandaras := reBandara.FindAllStringSubmatch(f, -1)
+		// Usually: [0] Class Info (EKSEKUTIF A), [1] Origin, [2] Dest, [3] Status
+		if len(bandaras) > 0 {
+			fullClass := strings.TrimSpace(bandaras[0][1])
+			// Split EKSEKUTIF A -> Class: EKSEKUTIF, Sub: A
+			parts := strings.Fields(fullClass)
+			if len(parts) > 0 {
+				sched["class"] = parts[0]
+				if len(parts) > 1 {
+					sched["subclass"] = parts[1]
+				}
 			}
 		}
-	}
 
-	if len(schedules) == 0 {
-		// fmt.Printf("[DEBUG] 0 Matches. Warning: Check format. Dumping debug_search_fail.html\n")
-		// ioutil.WriteFile("debug_search_fail.html", []byte(resp), 0644)
+		reClock := regexp.MustCompile(`<p[^>]*class=["']clock["'][^>]*>([\d:]+)</p>`)
+		clocks := reClock.FindAllStringSubmatch(f, -1)
+		if len(clocks) > 0 {
+			sched["dep_time"] = strings.TrimSpace(clocks[0][1])
+			if len(clocks) > 1 {
+				sched["arv_time"] = strings.TrimSpace(clocks[1][1])
+			}
+		}
+
+		// 3. Extract IDs from hidden inputs (Dynamic but needed for booking)
+		reInput := regexp.MustCompile(`<input[^>]+>`)
+		inputTags := reInput.FindAllString(f, -1)
+		reName := regexp.MustCompile(`name="([^"]+)"`)
+		reValue := regexp.MustCompile(`value="([^"]*)"`)
+		
+		for _, tag := range inputTags {
+			name := ""
+			if m := reName.FindStringSubmatch(tag); len(m) > 1 { name = m[1] }
+			val := ""
+			if m := reValue.FindStringSubmatch(tag); len(m) > 1 { val = m[1] }
+			
+			key := strings.ToLower(name)
+			if key == "txt_train_no" || key == "kereta" { sched["train_no"] = val }
+			if key == "txt_train_name" && sched["train_name"] == nil { sched["train_name"] = val }
+			if key == "txt_train_class" && sched["class"] == nil { sched["class"] = val }
+			if key == "txt_train_subclass" && sched["subclass"] == nil { sched["subclass"] = val }
+			if (strings.Contains(key, "harga_dewasa") || key == "harga") && sched["price"] == nil { sched["price"] = val }
+		}
+		
+		// Fallbacks and cleanup
+		if sched["train_name"] == nil { sched["train_name"] = "N/A" }
+		if sched["class"] == nil { sched["class"] = "N/A" }
+		if sched["subclass"] == nil { sched["subclass"] = "N/A" }
+
+		// Check Availability
+		if strings.Contains(f, "disabled=\"disabled\"") || strings.Contains(f, "Tidak Tersedia") || strings.Contains(f, "Kursi Habis") {
+			continue // Still skip sold out for initial list, but keeping parser robust
+		}
+
+		if _, ok := sched["train_no"]; ok {
+			schedules = append(schedules, sched)
+		}
 	}
 
 	return schedules, nil
@@ -364,94 +413,72 @@ type EnkripItem struct {
 	Enkripsi     string `json:"enkripsi"`
 }
 
-// SelectTrain picks a train by index from the search result and POSTs to booking form
-func (w *Worker) SelectTrain(index int) (string, error) {
-	fmt.Printf("[INFO] Selecting Train Index: %d\n", index)
+// SelectTrain picks a train by ID from the search result and POSTs to booking form
+func (w *Worker) SelectTrain(trainID string) (string, error) {
+	fmt.Printf("[INFO] Selecting Train ID: %s\n", trainID)
 	
 	// 1. Read last search response from memory (thread-safe)
 	if w.LastResponseBody == "" { return "", fmt.Errorf("no search result in memory") }
 	html := w.LastResponseBody
 	
-	// Dump for debugging regex
-	os.WriteFile("last_search_dump.html", []byte(html), 0644)
-
-	// 2. Find all Forms that look like train booking forms
-	// NEW Logic: Split by "btn-action" as forms are commented out
-	blocks := strings.Split(html, "class=\"btn-action\"")
-	var candidateForms []string
+	// 2. Find the row/block containing the target trainID
+	// Split by row container. FastPay uses <tr ... role="row">
+	blocks := strings.Split(html, "<tr")
+	var targetBlock string
+	var trainIndex = -1 // Needed for encryption token lookup
 	
-	for i, f := range blocks {
-		if i == 0 { continue } // Header
-		// Check if it has input identifying it as a train form (e.g., txt_train_no)
-		if strings.Contains(f, "txt_train_no") {
-			candidateForms = append(candidateForms, f)
+	formIdx := 0
+	for _, f := range blocks {
+		if !strings.Contains(f, "txt_train_no") { continue }
+		
+		if strings.Contains(f, "value=\""+trainID+"\"") {
+			targetBlock = f
+			trainIndex = formIdx
+			break
 		}
+		formIdx++
 	}
 	
-	if len(candidateForms) == 0 {
-		return "", fmt.Errorf("no train booking forms found in response")
+	if targetBlock == "" {
+		return "", fmt.Errorf("train id %s not found in search results", trainID)
 	}
-	
-	if index >= len(candidateForms) {
-		return "", fmt.Errorf("train index %d out of range (found %d)", index, len(candidateForms))
-	}
-	
-	targetForm := candidateForms[index]
 	
 	// 3. Extract Action and Hidden Inputs
-	// Restoring Standard Endpoint for Booking
 	action := BookingHost + "/index.php/kereta/booking_kereta"
 	
-	// Inputs
 	data := url.Values{}
-	// Extract all inputs (hidden or text inside the form)
-	// We use a broader regex to capture attributes
 	reInput := regexp.MustCompile(`<input[^>]+>`)
-	inputTags := reInput.FindAllString(targetForm, -1)
+	inputTags := reInput.FindAllString(targetBlock, -1)
 	
 	reName := regexp.MustCompile(`name="([^"]+)"`)
 	reValue := regexp.MustCompile(`value="([^"]*)"`)
 	
 	for _, tag := range inputTags {
-		// Only care if it has a name
 		nameMatch := reName.FindStringSubmatch(tag)
 		if len(nameMatch) > 1 {
 			name := nameMatch[1]
 			val := ""
-			
 			valMatch := reValue.FindStringSubmatch(tag)
-			if len(valMatch) > 1 {
-				val = valMatch[1]
-			}
-			
+			if len(valMatch) > 1 { val = valMatch[1] }
 			data.Set(name, val)
 		}
 	}
 	
 	// 4. Handle Encryption Token (REQUIRED)
-	// Parse JSON array `var data_url_get_enkrip = JSON.parse('[]');`
-	// Flexible regex for spacing and quotes
 	reJson := regexp.MustCompile(`var\s+data_url_get_enkrip\s*=\s*JSON\.parse\s*\(\s*['"](.*?)['"]\s*\)`)
 	matchJson := reJson.FindStringSubmatch(html)
 	if len(matchJson) > 1 {
 		jsonStr := matchJson[1]
-		// Unescape slashes if needed? Usually JS JSON string inside single quotes might need unescaping if it contains escaped quotes.
-		// `JSON.parse` implies it is a valid JSON string.
-		
 		var enkripList []EnkripItem
 		if err := json.Unmarshal([]byte(jsonStr), &enkripList); err == nil {
-			if index < len(enkripList) {
-				item := enkripList[index]
+			if trainIndex >= 0 && trainIndex < len(enkripList) {
+				item := enkripList[trainIndex]
 				
-				// Fetch Token
-				// URL might be relative or absolute.
-				// url_get_enkrip usually contains the full URL or relative.
-				// Try to request it.
 				fmt.Printf("[DEBUG] Fetching Encryption Token: %s\n", item.UrlGetEnkrip)
 				
 				tokenReq, _ := http.NewRequest("GET", item.UrlGetEnkrip, nil)
 				tokenReq.Header.Set("User-Agent", w.UserAgent)
-				tokenReq.Header.Set("X-Requested-With", "XMLHttpRequest") // Mimic AJAX
+				tokenReq.Header.Set("X-Requested-With", "XMLHttpRequest")
 				tokenReq.Header.Set("Referer", BookingHost + "/kereta/cari_kereta")
 				
 				tokenResp, err := w.Client.HttpClient.Do(tokenReq)
@@ -459,41 +486,21 @@ func (w *Worker) SelectTrain(index int) (string, error) {
 					defer tokenResp.Body.Close()
 					bodyBytes, _ := ioutil.ReadAll(tokenResp.Body)
 					token := string(bodyBytes)
-					// fmt.Printf("[DEBUG] Token Recv: %s\n", token)
 					
-					// Update Payload
 					data.Set("enkripsi", token)
-					
-					// Update JSON List for `data_url_get_enkrip` field
-					enkripList[index].Enkripsi = token
+					enkripList[trainIndex].Enkripsi = token
 					updatedJson, _ := json.Marshal(enkripList)
 					data.Set("data_url_get_enkrip", string(updatedJson))
-				} else {
-					// fmt.Printf("[WARN] Failed to fetch token: %v\n", err)
 				}
 			} else if len(enkripList) == 0 {
-				// [PHASE 4] PRODUCTION MODE (Direct Booking)
-				// If list is empty, it means we are in production/bypass mode.
-				// We must remove the encryption keys and append device=mobile.
 				fmt.Println("[INFO] Production Mode Detected (No Encryption Tokens). Switching to Direct Booking.")
 				data.Del("enkripsi")
 				data.Del("data_url_get_enkrip")
 				action += "?device=mobile"
 			}
-		} else {
-			fmt.Printf("[WARN] Failed to parse enc json: %v\n", err)
 		}
-	} else {
-		// Log specific substring to see why regex failed or if it's truly missing
-		if len(html) > 500 {
-			// fmt.Printf("[DEBUG] HTML content (first 500 chars): %s\n", html[:500])
-		}
-		fmt.Printf("[WARN] No data_url_get_enkrip found in HTML. Regex failed.\n")
 	}
 
-	// fmt.Printf("[DEBUG] Enkripsi Token: '%s' | URL: '%s'\n", data.Get("enkripsi"), data.Get("data_url_get_enkrip"))
-	// fmt.Printf("[DEBUG] Selected Train Form Action: %s | Payloads: %d\n", action, len(data))
-	
 	// 5. POST to Action
 	req, err := http.NewRequest("POST", action, strings.NewReader(data.Encode()))
 	if err != nil { return "", err }
@@ -512,7 +519,7 @@ func (w *Worker) SelectTrain(index int) (string, error) {
 	bookingPageHTML := sb.String()
 	
 	// Save for debugging
-	os.WriteFile("last_booking_page.html", []byte(bookingPageHTML), 0644)
+	os.WriteFile("tmp/last_booking_page.html", []byte(bookingPageHTML), 0644)
 	
 	// Try to find the token used for this request.
 	// We extract it from `data` which we set earlier
@@ -522,7 +529,7 @@ func (w *Worker) SelectTrain(index int) (string, error) {
 		return bookingPageHTML, nil
 	}
 	
-	return "", fmt.Errorf("failed to load booking page (check last_booking_page.html)")
+	return "", fmt.Errorf("failed to load booking page (check tmp/last_booking_page.html)")
 }
 
 // Response structs for payment_async
@@ -546,6 +553,7 @@ type PreCheckResponse struct {
 type WarContext struct {
 	WorkerName     string
 	WorkerName1    string // "Nama Wroker 1" requested
+	TrainName      string // To pass to notification
 	SearchInterval string
 	TargetTime     string
 	IsWar          bool
@@ -620,16 +628,25 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	defer respPre.Body.Close()
 	
 	bodyPre, _ := io.ReadAll(respPre.Body)
+	bodyPreStr := string(bodyPre)
 
-	if !strings.Contains(string(bodyPre), `"rc":"00"`) {
-		fmt.Printf("[ERROR] Async Pre-Check Failed: %s\n", string(bodyPre))
-		// Fallback: Return error, as this is critical for session init
-		// return "", fmt.Errorf("async pre-check failed: %s", string(bodyPre))
+	// --- ROBUSTNESS FIX (H-45 Sniper) ---
+	// rc "33" means "Transaksi double" (Duplicate).
+	// This happens when the first request actually reached the server but we timed out/failed to parse.
+	if strings.Contains(bodyPreStr, `"rc":"33"`) {
+		fmt.Printf("%sTransaksi Double (Sesi Booking Sudah Ada). Menganggap Sukses...%s\n", utils.ColorYellow, utils.ColorReset)
+		msg := fmt.Sprintf("✅ BOOKING ALREADY EXIST!\nWorker: %s\nKereta: %s\nStatus: Duplicate (Check Report)", wContext.WorkerName, wContext.TrainName)
+		w.SendTelegram(msg)
+		return "ALREADY_BOOKED (Cek Report)", nil
+	}
+
+	if !strings.Contains(bodyPreStr, `"rc":"00"`) {
+		fmt.Printf("Async Pre-Check Failed: %s\n", bodyPreStr)
+		// return "", fmt.Errorf("async pre-check failed: %s", bodyPreStr)
 	}
 	
 	// Success! Inject response into 'response_data_async'
-	data.Set("response_data_async", string(bodyPre))
-	// fmt.Printf("[INFO] Async Pre-Check Success. Response Len: %d\n", len(bodyPre))
+	data.Set("response_data_async", bodyPreStr)
 	
 	// CAPTURE BOOKING CODE FROM PRE-CHECK
 	var preResp PreCheckResponse
@@ -637,10 +654,14 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	if err := json.Unmarshal(bodyPre, &preResp); err == nil {
 		preBookingCode = preResp.Response.Data.BookingCode
 		preTimeLimit = preResp.Response.Data.TimeLimit
-		// fmt.Printf("[DEBUG] Captured Pre-Check Code: %s | Limit: %s\n", preBookingCode, preTimeLimit)
+		if preBookingCode != "" {
+			fmt.Printf("%sBooking Code Captured via Pre-Check: %s%s\n", utils.ColorGreen, preBookingCode, utils.ColorReset)
+		}
 	}
 
 	// 2. POST to Review Page
+	// Note: In some high-speed scenarios, Step 2 might fail/redirect incorrectly,
+	// but if we already have preBookingCode, we are SAFE.
 	// fmt.Printf("[DEBUG] Step 1b: Submitting Main Form (%s)\n", action)
 	
 	req, err := http.NewRequest("POST", action, strings.NewReader(data.Encode()))
@@ -660,10 +681,17 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	reviewPageHTML := sb.String()
 	
 	// Save for debugging
-	os.WriteFile("last_review_page.html", []byte(reviewPageHTML), 0644)
+	os.WriteFile("tmp/last_review_page.html", []byte(reviewPageHTML), 0644)
 	
 	// Check if we are on Review Page
 	if !strings.Contains(reviewPageHTML, "frm_bookin_kereta") {
+		// ROBUSTNESS: If we already have a code from Pre-Check, FAIL is actually a SUCCESS!
+		if preBookingCode != "" {
+			fmt.Printf("%sReview Page format changed, but Booking Code %s is valid. Proceeding...%s\n", utils.ColorYellow, preBookingCode, utils.ColorReset)
+			msg := fmt.Sprintf("✅ BOOKING SUCCESS!\nWorker: %s\nKereta: %s\nCode: %s", wContext.WorkerName, wContext.TrainName, preBookingCode)
+			w.SendTelegram(msg)
+			return preBookingCode, nil
+		}
 		return "", fmt.Errorf("failed to load review page")
 	}
 
@@ -723,6 +751,9 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 		}
 		
 		sbMsg.WriteString(fmt.Sprintf("Expired: %s\n", preTimeLimit))
+		
+		// SEND TELEGRAM
+		w.SendTelegram(sbMsg.String())
 		
 		// Return Full Message
 		return sbMsg.String(), nil
@@ -897,7 +928,7 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	if rcConfirm == "00" || (rcConfirm == "06" && bookCode != "" && bookCode != "UNKNOWN") {
 		// BOOKING SUCCESS (Paid or Unpaid)
 		
-		fmt.Printf("[SUCCESS] Booking Created! Code: %s\n", bookCode)
+		fmt.Printf("Booking Created! Code: %s\n", bookCode)
 		if rcPayment == "00" && rcConfirm == "00" {
 			fmt.Println("[SUCCESS] Payment Successful (Auto-Deducted).")
 		} else {
@@ -992,10 +1023,8 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 		// 'PassengerData' in 'flow/war.go' usually has it?
 		// Let's check 'config' package or 'war.go'. 
 		// Assuming global config for now.
-		
-		// To be safe, just return the formatted message as the "Result Page" string override?
-		// Or send it if we can.
-		// Let's return the formatted message so 'RunWar' can log it or send it.
+		// SEND TELEGRAM
+		w.SendTelegram(sbMsg.String())
 		
 		return sbMsg.String(), nil
 	}
@@ -1112,12 +1141,13 @@ func (w *Worker) RunSearchAndBookLoop() {
 			// fmt.Printf("[%s] Search Error: %v\n", time.Now().Format("15:04:05"), err)
 		}
 
-		var targetIdx = -1
+		var targetNo = ""
 		
-		for i, s := range schedules {
+		for _, s := range schedules {
 			sched := s.(map[string]interface{})
 			tName := fmt.Sprintf("%v", sched["train_name"])
 			tClass := fmt.Sprintf("%v", sched["class"])
+			tNo := fmt.Sprintf("%v", sched["train_no"])
 			
 			// STRICT MATCHING LOGIC (Sniper)
 			match := true
@@ -1135,16 +1165,16 @@ func (w *Worker) RunSearchAndBookLoop() {
 			}
 			
 			if match {
-				targetIdx = i
-				utils.Eco(fmt.Sprintf("\n[%s] %sTARGET LOCKED: %s (Idx: %d)%s\n", time.Now().Format("15:04:05"), utils.ColorGreen, tName, i, utils.ColorReset), 0)
+				targetNo = tNo
+				utils.Eco(fmt.Sprintf("\n[%s] %sTARGET LOCKED: %s (ID: %s)%s\n", time.Now().Format("15:04:05"), utils.ColorGreen, tName, tNo, utils.ColorReset), 0)
 				break 
 			}
 		}
 		
-		if targetIdx != -1 {
+		if targetNo != "" {
 			// --- PHASE 2: SNIPER BOOKING ---
 			// 1. Select Train
-			bookingPage, err := w.SelectTrain(targetIdx)
+			bookingPage, err := w.SelectTrain(targetNo)
 			if err != nil {
 				utils.Eco(fmt.Sprintf("Select Failed: %v\n", err), 0)
 				goto RETRY
@@ -1152,19 +1182,23 @@ func (w *Worker) RunSearchAndBookLoop() {
 			
 			// 2. Book
 			// Logic to use first passenger set from config
-			res, err := w.Book(bookingPage, w.Passengers, WarContext{IsWar: false})
+			res, err := w.Book(bookingPage, w.Passengers, WarContext{
+				WorkerName: "Sniper",
+				TrainName:  w.Config.TrainCode, // Best guess
+				IsWar:      false,
+			})
 			if err != nil {
 				utils.Eco(fmt.Sprintf("Booking Failed: %v\n", err), 0)
 			} else {
 				utils.Eco(fmt.Sprintf("\n%sMISSION ACCOMPLISHED: %s%s\n", utils.ColorGreen, res, utils.ColorReset), 0)
-				utils.Eco("Saved to last_booking_result.html\n", 0)
+				utils.Eco("Saved to tmp/last_booking_result.html\n", 0)
 				return // STOP
 			}
 		}
 
 		RETRY:
 		// Not found yet
-		if targetIdx == -1 {
+		if targetNo == "" {
 			if !relaxFilters {
 				fmt.Printf("\r[%s] Scanning... (%d trains found so far)", time.Now().Format("15:04:05"), len(schedules))
 			} else {
@@ -1315,14 +1349,29 @@ func (w *Worker) GetBookingCode(gdsCode string) string {
 }
 
 func (w *Worker) SendTelegram(msg string) {
-	if w.Account.ChatID == "" { return }
+	if w.Account.ChatID == "" { 
+		// utils.Eco("[WARN] No Telegram ChatID set. Skipping notification.\n", 0)
+		return 
+	}
 	token := "7029497078:AAEitqHNlHl6N3k-PkwdVeoR1fKrcq0MzeY"
 	
 	data := url.Values{}
 	data.Set("chat_id", w.Account.ChatID)
 	data.Set("text", msg)
 	
-	http.PostForm("https://api.telegram.org/bot"+token+"/sendMessage", data)
+	fmt.Printf("Sending Telegram Notification to %s...\n", w.Account.ChatID)
+	resp, err := http.PostForm("https://api.telegram.org/bot"+token+"/sendMessage", data)
+	if err != nil {
+		fmt.Printf("Telegram Error: %v\n", err)
+	} else {
+		defer resp.Body.Close()
+		if resp.StatusCode == 200 {
+			fmt.Println("Telegram Notification Sent.")
+		} else {
+			body, _ := io.ReadAll(resp.Body)
+			fmt.Printf("Telegram API Error (%d): %s\n", resp.StatusCode, string(body))
+		}
+	}
 }
 
 // WatchLogoutSignal runs in background to catch kill switch
@@ -1349,8 +1398,8 @@ func (w *Worker) RunInteractiveBooking() {
 		} else {
 			// Display Table (Tabwriter)
 			wTab := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-			fmt.Fprintln(wTab, "No\tID\tTrain\tDep\tArv\tClass\tSub\tPrice")
-			fmt.Fprintln(wTab, "--\t--\t-----\t---\t---\t-----\t---\t-----")
+			fmt.Fprintln(wTab, "No\t| Train\t| Dep\t| Arv\t| Class\t| Sub\t| Price\t| ID")
+			fmt.Fprintln(wTab, "---\t| -----\t| ---\t| ---\t| -----\t| ---\t| -----\t| --")
 			
 			for i, item := range schedules {
 				s, ok := item.(map[string]interface{})
@@ -1383,7 +1432,7 @@ func (w *Worker) RunInteractiveBooking() {
 				priceInt, _ := strconv.Atoi(rawPrice)
 				price := fmt.Sprintf("Rp%s", utils.FormatThousand(priceInt)) 
 
-				fmt.Fprintf(wTab, "[%d]\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", i+1, trainNo, trainName, depTime, arvTime, cls, subCls, price)
+				fmt.Fprintf(wTab, "%d\t| %s\t| %s\t| %s\t| %s\t| %s\t| %s\t| %s\n", i+1, trainName, depTime, arvTime, cls, subCls, price, trainNo)
 			}
 			wTab.Flush()
 		}
@@ -1454,13 +1503,18 @@ func (w *Worker) RunInteractiveBooking() {
 		}
 		
 		// 5. Booking Action
-		bookingPage, err := w.SelectTrain(idx-1)
+		tNo := fmt.Sprintf("%v", selected["train_no"])
+		bookingPage, err := w.SelectTrain(tNo)
 		if err != nil {
 			fmt.Printf("Select Failed: %v\n", err)
 			continue
 		}
 		
-		code, err := w.Book(bookingPage, w.Passengers, WarContext{IsWar: false})
+		code, err := w.Book(bookingPage, w.Passengers, WarContext{
+			WorkerName: "Interactive",
+			TrainName:  fmt.Sprintf("%v", selected["train_name"]),
+			IsWar:      false,
+		})
 		if err != nil {
 			fmt.Printf("Booking Failed: %v\n", err)
 		} else {
@@ -1481,7 +1535,7 @@ func prompt(r *bufio.Reader, label string) string {
 
 func WatchLogoutSignal() {
 	for {
-		if _, err := os.Stat("logout.lock"); err == nil {
+		if _, err := os.Stat("logs/logout.lock"); err == nil {
 			fmt.Println("Logout signal received. Tabs closing...")
 			ppid := os.Getppid()
 			fmt.Printf("Logout signal. Killing Parent PID: %d\n", ppid)

@@ -79,7 +79,7 @@ func (w *Worker) RunWar(war config.WarWorker) {
 
 			found := false
 			
-			log(fmt.Sprintf("Sniper active. Target: %s -> %s (%s)", originVal, destVal, data.Date))
+			log(fmt.Sprintf("Sniper active. Target: %s-%s (%s)", data.Origin, data.Destination, data.Date))
 
 			// Search Config...
 			searchW := NewWorker(idx, w.Account, TaskConfig{
@@ -135,16 +135,8 @@ func (w *Worker) RunWar(war config.WarWorker) {
 					if isMatch {
 						log(fmt.Sprintf("TARGET FOUND! (ID: %s). Booking...", tNo))
 						
-						resIdx := -1
-						for k, v := range schedules {
-							if fmt.Sprintf("%v", v.(map[string]interface{})["train_no"]) == tNo {
-								resIdx = k
-								break
-							}
-						}
-						
 
-						page, err := searchW.SelectTrain(resIdx)
+						page, err := searchW.SelectTrain(tNo)
 						// token = t // Removed
 						if err != nil {
 							log(fmt.Sprintf("Select failed: %v", err))
@@ -205,7 +197,8 @@ func (w *Worker) RunWar(war config.WarWorker) {
 			// War Context for Notification
 			wc := WarContext{
 				WorkerName:     war.WorkerName,
-				WorkerName1:    fmt.Sprintf("%d", idx), // "Nama Wroker 1" -> Maybe ID or Index? Or Name + Index?
+				WorkerName1:    fmt.Sprintf("%d", idx),
+				TrainName:      fmt.Sprintf("%v", data.Label), // Or search for it in hidden inputs? Label is a good enough identifier.
 				SearchInterval: fmt.Sprintf("%d ms", spamInterval),
 				TargetTime:     war.TargetTime,
 				IsWar:          true,
@@ -224,8 +217,7 @@ func (w *Worker) RunWar(war config.WarWorker) {
 				results = append(results, fmt.Sprintf("%s SUCCESS: %s", data.Label, code))
 				mu.Unlock()
 				
-				// Telegram
-				w.SendTelegram(fmt.Sprintf("✅ Booking SUCCESS!\nWorker: %s\nLabel: %s\nTrain ID: %s\nCode: %s", war.WorkerName, data.Label, data.TrainID, code))
+				// Telegram is now handled by Book() internally
 			}
 		}(i, d)
 	}
@@ -258,19 +250,21 @@ func matchesFilter(item map[string]interface{}, f config.TrainFilter) bool {
 	if f.Class != "" {
 		// Use Contains to allow partial match
 		// SMART MAPPING: Map "EKO" -> "K" and "EKS" -> "E" to match FastPay codes
-		filterClass := f.Class
-		if strings.HasPrefix(filterClass, "EKO") { 
-			filterClass = "K" 
-		} else if strings.HasPrefix(filterClass, "EKS") || strings.HasPrefix(filterClass, "EXE") { 
-			filterClass = "E" 
+		// SMART MAPPING: Map "EKO" -> "EKONO" and "EKS" -> "EKSEK" to match FastPay names securely
+		target := f.Class
+		if strings.HasPrefix(target, "EKO") { 
+			target = "EKONO" 
+		} else if strings.HasPrefix(target, "EKS") || strings.HasPrefix(target, "EXE") { 
+			target = "EKSEK" 
+		} else if strings.HasPrefix(target, "BIS") {
+			target = "BISNI"
 		}
 
 		itemClass := strings.ToUpper(fmt.Sprintf("%v", item["class"]))
 		
-		// Fix: Use Contains for looser matching
-		// Now if user types "EKO", filterClass="K", matching itemClass="K" -> True.
-		if !strings.Contains(itemClass, filterClass) {
-			// fmt.Printf("[FILTER] Class Mismatch: '%s' vs '%s' (User Input: %s)\n", itemClass, filterClass, f.Class)
+		// Check if itemClass contains the target keyword
+		if !strings.Contains(itemClass, target) {
+			// fmt.Printf("[FILTER] Class Mismatch: '%s' vs '%s' (User Input: %s)\n", itemClass, target, f.Class)
 			return false
 		}
 	}

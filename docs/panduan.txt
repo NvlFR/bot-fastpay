@@ -1,0 +1,58 @@
+========================================================================
+             PANDUAN PENGGUNAAN BOT FASTPAY (WINDOWS)
+========================================================================
+
+Bot ini sudah disetting otomatis. Anda tinggal pakai saja.
+
+------------------------------------------------------------------------
+[1] CARA SETTING AKUN
+------------------------------------------------------------------------
+1. Buka folder "data".
+2. Buka file "accounts.json" (bisa pakai Notepad).
+3. Isi Nomor HP dan PIN akun FastPay Anda.
+4. Simpan (Save).
+
+------------------------------------------------------------------------
+[2] CARA MENJALANKAN BOT
+------------------------------------------------------------------------
+1. Klik 2x file bernama "start.bat".
+2. Tunggu sebentar sampai menu muncul di layar hitam.
+
+------------------------------------------------------------------------
+[3] CARA PENGGUNAAN MENU
+------------------------------------------------------------------------
+
+MENU 1: H-45 W.A.R (Sniper Tiket)
+Pakai ini untuk berebut tiket saat pembukaan (H-45 / H-90).
+1. Pilih Menu 1.
+2. Masukkan nama bebas (contoh: tiketlebaran).
+3. Masukkan jumlah data orderan yang mau ditembak.
+4. Masukkan JAM TARGET (contoh: 00:00:00).
+5. Isi data kereta (Asal, Tujuan, Nama Kereta, Kelas).
+6. Simpan & Launch (Pilih Y).
+   -> Bot akan otomatis menunggu dan menembak tiket tepat di jam tersebut.
+
+MENU 2: Booking Biasa
+Pakai ini untuk booking santai satu per satu.
+1. Pilih Menu 2.
+2. Cari jadwal kereta.
+3. Pilih nomor kereta.
+4. Isi data penumpang.
+
+MENU 3: Auto-Booking (Cari Tiket Habis)
+Pakai ini jika tiket sudah HABIS, tapi ingin menunggu siapa tau ada yang cancel.
+1. Pilih Menu 3.
+2. Cari kereta.
+3. Pilih kereta yang tiketnya "HABIS".
+4. Masukkan kecepatan (contoh: 1 detik).
+5. Tekan Enter.
+   -> Bot akan terus mencari. Begitu ada 1 kursi kosong, langsung otomatis dibooking.
+
+MENU 4: Keluar
+Pilih ini jika sudah selesai. Semua program akan tertutup otomatis.
+
+------------------------------------------------------------------------
+TIPS:
+- Pastikan internet lancar.
+- Jangan tutup jendela bot saat sedang proses berjalan.
+========================================================================

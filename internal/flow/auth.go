@@ -221,9 +221,13 @@ func (w *Worker) saveCookieToDisk() {
 func (w *Worker) BridgeLogin() error {
 	// utils.Eco(fmt.Sprintf("[%d] Bridging Session to Tiket FastPay...\n", w.TaskID), 5*time.Millisecond)
 
-	// 1. Get the Redirect Page
-	endpoint := AuthHost + "/main/travel"
+	// 1. Get the Redirect Page (Handshake trigger)
+	// Browser uses: https://loket2-fastpay.bmsecure.id/main/travel/kereta
+	// With Referer: https://loket2-fastpay.bmsecure.id/main/dashboard (or root)
+	endpoint := AuthHost + "/main/travel/kereta"
 	headers := w.Headers(false, "", "")
+	headers["Referer"] = AuthHost + "/"
+	
 	res, err := w.Client.Request("GET", endpoint, headers, nil)
 	if err != nil {
 		return fmt.Errorf("bridge fetch failed: %v", err)
@@ -231,15 +235,24 @@ func (w *Worker) BridgeLogin() error {
 
 	// 2. Extract Token and Action
 	// Token: name="token_fastravel" value="..."
-	// Use Regex for robustness
-	reToken := regexp.MustCompile(`name=["']token_fastravel["'][^>]*value=["']([^"']+)["']`)
+	// FastPay sometimes uses weird quoting like value='"token"'
+	reToken := regexp.MustCompile(`token_fastravel["'][^>]*value=["']([^>]+)["']`)
 	matchToken := reToken.FindStringSubmatch(res)
+	
+	if len(matchToken) < 2 {
+		// Try alternative order (value before name)
+		reTokenAlt := regexp.MustCompile(`value=["']([^"']+)["'][^>]*token_fastravel`)
+		matchToken = reTokenAlt.FindStringSubmatch(res)
+	}
+
 	if len(matchToken) < 2 {
 		// Dump for debug
 		ioutil.WriteFile("logs/bridge_fail_dump.html", []byte(res), 0644)
 		return fmt.Errorf("bridge token not found in response (dump saved)")
 	}
-	token := matchToken[1]
+	
+	// Clean the token (FastPay sometimes wraps it in extra quotes)
+	token := strings.Trim(matchToken[1], "\"' ")
 	
 	// Action: action="..."
 	actionStart := strings.Index(res, "action=\"") + 8
@@ -250,35 +263,29 @@ func (w *Worker) BridgeLogin() error {
 	actionUrl = strings.Replace(actionUrl, ".id//login", ".id/login", 1)
 	
 	// 3. Post Token
-	// fmt.Printf("[%d] Posting SSO Token to %s...\n", w.TaskID, actionUrl)
-	
 	data := url.Values{}
 	data.Set("token_fastravel", token)
 	
 	// Header must match form submit
 	headersPost := w.Headers(false, "", "")
-	headersPost["User-Agent"] = w.UserAgent // Ensure sticky UA
+	headersPost["User-Agent"] = w.UserAgent // CRITICAL: Must match original session UA
 	headersPost["Content-Type"] = "application/x-www-form-urlencoded"
 	headersPost["Referer"] = endpoint
 	
 	resPost, err := w.Client.Request("POST", actionUrl, headersPost, []byte(data.Encode()))
 	if err != nil {
-		// If it's a redirect, Client might handle it or return error?
-		// Usually 302 is handled automatically by Go's client. 
-		// If it succeeded, we should have cookies in Jar.
-		// Check invalid response?
-		fmt.Printf("[WARN] Bridge Post Error (might be redirect): %v\n", err)
+		fmt.Printf("[WARN] Bridge Post Error: %v\n", err)
 	}
 	
-	// Check if we got redirected to dashboard or something
-	if strings.Contains(resPost, "Logout") || (len(resPost) > 0 && !strings.Contains(resPost, "mode kunci otomatis")) {
-		// utils.Eco(fmt.Sprintf("[%d] Bridge Success!\n", w.TaskID), 0)
+	// Check for SUCCESS markers
+	// If successful, we should see "Logout" or the search page "Hasil Pencarian"
+	if strings.Contains(resPost, "Logout") || strings.Contains(resPost, "kereta") {
 		w.saveCookieToDisk()
 		return nil
 	}
 	
 	if strings.Contains(resPost, "mode kunci otomatis") {
-		return fmt.Errorf("bridge failed: SESSION LOCKED")
+		return fmt.Errorf("bridge failed: SESSION LOCKED by server")
 	}
 	
 	return nil

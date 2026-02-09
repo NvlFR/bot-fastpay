@@ -1,0 +1,84 @@
+{
+  "worker_name": "data test run",
+  "target_time": "03:00:00",
+  "spam_interval": 3000,
+  "data": [
+    {
+      "label": "data 1",
+      "train_id": "",
+      "origin": "PSE",
+      "destination": "KT",
+      "date": "20/03/2026",
+      "passengers": [
+        {
+          "name": "Ivan Setiawan",
+          "nik": "3310110108990003"
+        }
+      ],
+      "adult": 1,
+      "infant": 0,
+      "mode": "FILTER",
+      "filter": {
+        "train_name_keyword": "MATARAM",
+        "class": "EKO",
+        "subclass": "CD",
+        "min_time": "21:00",
+        "max_time": "23:00",
+        "min_price": 400000,
+        "max_price": 500000
+      }
+    },
+    {
+      "label": "data 2",
+      "train_id": "",
+      "origin": "PSE",
+      "destination": "KT",
+      "date": "20/03/2026",
+      "passengers": [
+        {
+          "name": "Ambar umairoh nurshilah",
+          "nik": "3310235303990001"
+        }
+      ],
+      "adult": 1,
+      "infant": 0,
+      "mode": "FILTER",
+      "filter": {
+        "train_name_keyword": "MATARAM",
+        "class": "EKO",
+        "subclass": "CD",
+        "min_time": "21:00",
+        "max_time": "23:00",
+        "min_price": 300000,
+        "max_price": 500000
+      }
+    },
+    {
+      "label": "data 3",
+      "train_id": "",
+      "origin": "PSE",
+      "destination": "KT",
+      "date": "15/03/2026",
+      "passengers": [
+        {
+          "name": "SAMBUDIYONO",
+          "nik": "3310231512690001"
+        }
+      ],
+      "adult": 1,
+      "infant": 0,
+      "mode": "FILTER",
+      "filter": {
+        "train_name_keyword": "BENGAWAN",
+        "class": "EKO",
+        "subclass": "C",
+        "min_time": "08:00",
+        "max_time": "12:00",
+        "min_price": 50000,
+        "max_price": 100000
+      }
+    }
+  ],
+  "completed": false,
+  "log": ""
+}

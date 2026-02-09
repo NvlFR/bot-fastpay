@@ -27,19 +27,28 @@ func main() {
 	
 	email := flag.String("email", "", "Email")
 	
-	// Legacy context
-	flag.Int("tab", 0, "Legacy Tab ID") 
+	// Legacy context & Spam
+	tab := flag.String("tab", "0", "Tab ID") 
+	interval := flag.Int("interval", 1, "Interval Seconds")
 	delay := flag.Int("delay", 0, "Legacy Delay")
 	
 	loadPath := flag.String("load", "", "Load worker config from JSON")
 	warPath := flag.String("war", "", "Load war config from JSON")
 	phone := flag.String("phone", "", "Active Account Phone Number")
 
+	// Spam Checkout Mode
+	spamCheckout := flag.Bool("spam-checkout", false, "Run Spam Checkout Mode")
+
 	flag.Parse()
+
+	if *spamCheckout {
+		ui.RunSpamCheckout(*tab, *interval, *phone)
+		return
+	}
 
 	if *isWorker || *loadPath != "" || *warPath != "" {
 		// Run Worker Mode
-		accounts, _ := config.LoadAccounts("accounts.json")
+		accounts, _ := config.LoadAccounts("data/accounts.json")
 		var activeAccount config.Account
 		
 		// Find Account by Phone

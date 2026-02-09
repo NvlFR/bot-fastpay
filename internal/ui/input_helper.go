@@ -216,10 +216,9 @@ func PromptNIK(label string) string {
 	}
 }
 
-// PromptYN asks for y/n confirmation
 func PromptYN(label string) bool {
 	for {
-		fmt.Printf("%s%s (y/n): ", utils.ColorWhite, label)
+		fmt.Printf("%s%s : ", utils.ColorWhite, label)
 		s := getScanner()
 		s.Scan()
 		val := strings.ToLower(strings.TrimSpace(s.Text()))

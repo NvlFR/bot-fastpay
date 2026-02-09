@@ -1,14 +1,14 @@
 {
-  "worker_name": "test helo",
-  "target_time": "11:25",
-  "spam_interval": 3000,
+  "worker_name": "test",
+  "target_time": "02:35:00",
+  "spam_interval": 1000,
   "data": [
     {
-      "label": "test",
+      "label": "tetsts",
       "train_id": "",
       "origin": "PSE",
       "destination": "CNP",
-      "date": "13/02/2026",
+      "date": "20/02/2026",
       "passengers": [
         {
           "name": "Endah sari",
@@ -25,7 +25,7 @@
         "min_time": "07:00",
         "max_time": "12:00",
         "min_price": 300000,
-        "max_price": 1000000
+        "max_price": 500000
       }
     }
   ],
