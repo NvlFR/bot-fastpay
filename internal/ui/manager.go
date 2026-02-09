@@ -203,8 +203,12 @@ func spawnWorkerV2(name, org, des, date, adult, infant, code, class, subclass, e
 	var cmd *exec.Cmd
 
 	if runtime.GOOS == "windows" {
+		// FORCE relative path to avoid "UNC Path" issues on weird drives
+		bin = "bot_app.exe"
+		
 		// Use slice for args to let Go handle clean quoting
-		runArgs := []string{"/C", "start", "Worker " + name, "cmd", "/k", bin}
+		// Quote the title explicitly for START
+		runArgs := []string{"/C", "start", "\"Worker " + name + "\"", "cmd", "/k", bin}
 		runArgs = append(runArgs, args...)
 		cmd = exec.Command("cmd", runArgs...)
 	} else {
@@ -248,7 +252,8 @@ func SpawnSpamCheckout(tab string, interval int, phone string) {
 
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
-		runArgs := []string{"/C", "start", "Spam-" + tab, "cmd", "/k", bin}
+		bin = "bot_app.exe" // Force relative
+		runArgs := []string{"/C", "start", "\"Spam-" + tab + "\"", "cmd", "/k", bin}
 		runArgs = append(runArgs, args...)
 		cmd = exec.Command("cmd", runArgs...)
 	} else {
