@@ -18,10 +18,7 @@ import (
 var inputScanner *bufio.Scanner
 
 func getScanner() *bufio.Scanner {
-	if inputScanner == nil {
-		inputScanner = bufio.NewScanner(os.Stdin)
-	}
-	return inputScanner
+	return InputScanner
 }
 
 // PromptString asks for a string and ensures it is NOT empty

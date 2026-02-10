@@ -18,10 +18,10 @@ import (
 
 var (
 	accountsFile = "data/accounts.json"
-	scanner      = bufio.NewScanner(os.Stdin)
+	InputScanner = bufio.NewScanner(os.Stdin)
 )
 
-func RunManager() {
+func RunManager(liteMode bool) {
 	accounts, _ := config.LoadAccounts(accountsFile)
 	var activeAccount *config.Account
 
@@ -125,35 +125,54 @@ func RunManager() {
 	fmt.Printf("%sinformasi: Anda saat ini berada di Tab Induk%s\n", utils.ColorYellow, utils.ColorReset)
 
 	for {
-		utils.Eco(fmt.Sprintf("\n%s=== MENU UTAMA ===%s\n", utils.ColorPurple, utils.ColorReset), 0)
-		fmt.Println("1. add new worker H-45")
-		fmt.Println("2. list worker H-45")
-		fmt.Println("3. Spam Check Out")
-		fmt.Println("4. Logout")
+		utils.Eco(fmt.Sprintf("\n%s=== MENU UTAMA %s===%s\n", utils.ColorPurple, (func()string{if liteMode{return "(SPAM EDITION) "};return ""})(), utils.ColorReset), 0)
 		
-		fmt.Printf("   %sPilih Menu :: %s", utils.ColorYellow, utils.ColorReset)
+		if liteMode {
+			fmt.Println("1. Spam Check Out")
+			fmt.Println("2. Logout")
+			fmt.Printf("   %sPilih Menu :: %s", utils.ColorYellow, utils.ColorReset)
+		} else {
+			fmt.Println("1. add new worker H-45")
+			fmt.Println("2. list worker H-45")
+			fmt.Println("3. Spam Check Out")
+			fmt.Println("4. Logout")
+			fmt.Printf("   %sPilih Menu :: %s", utils.ColorYellow, utils.ColorReset)
+		}
 		
-		scanner.Scan()
-		choice := strings.TrimSpace(strings.ToLower(scanner.Text()))
+		InputScanner.Scan()
+		choice := strings.TrimSpace(strings.ToLower(InputScanner.Text()))
 
-		switch choice {
-		case "1":
-			AddWarWorker(activeAccount)
-		case "2":
-			ListWarWorkers(activeAccount)
-		case "3":
-			PromptSpamCheckout(activeAccount)
-		case "4":
-			// Logout - Broadcasting Shutdown Signal
-			fmt.Println("Broadcasting exit signal to all workers...")
-			ioutil.WriteFile("logs/logout.lock", []byte("shutdown"), 0644)
-			time.Sleep(2 * time.Second)
-			os.Remove("logs/logout.lock")
-			os.Remove("logs/active_session.json")
-			fmt.Println("Berhasil Logout. Semua tab akan tertutup.")
-			os.Exit(0)
+		if liteMode {
+			switch choice {
+			case "1":
+				PromptSpamCheckout(activeAccount)
+			case "2":
+				handleLogout()
+			}
+		} else {
+			switch choice {
+			case "1":
+				AddWarWorker(activeAccount)
+			case "2":
+				ListWarWorkers(activeAccount)
+			case "3":
+				PromptSpamCheckout(activeAccount)
+			case "4":
+				handleLogout()
+			}
 		}
 	}
+}
+
+func handleLogout() {
+	// Logout - Broadcasting Shutdown Signal
+	fmt.Println("Broadcasting exit signal to all workers...")
+	ioutil.WriteFile("logs/logout.lock", []byte("shutdown"), 0644)
+	time.Sleep(2 * time.Second)
+	os.Remove("logs/logout.lock")
+	os.Remove("logs/active_session.json")
+	fmt.Println("Berhasil Logout. Semua tab akan tertutup.")
+	os.Exit(0)
 }
 
 func spawnLoader(jsonFile string) {

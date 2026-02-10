@@ -2,6 +2,8 @@ package main
 
 import (
 	"flag"
+	"os"
+	"strings"
 
 	"bot_kai/internal/config"
 	"bot_kai/internal/flow"
@@ -9,6 +11,9 @@ import (
 )
 
 func main() {
+	// Initialize Folders
+	initFolders()
+
 	// Parse Flags
 	isWorker := flag.Bool("worker", false, "Run in worker mode")
 	workerName := flag.String("name", "worker", "Worker Name")
@@ -36,10 +41,19 @@ func main() {
 	warPath := flag.String("war", "", "Load war config from JSON")
 	phone := flag.String("phone", "", "Active Account Phone Number")
 
-	// Spam Checkout Mode
+	// Spam Checkout Mode (Direct)
 	spamCheckout := flag.Bool("spam-checkout", false, "Run Spam Checkout Mode")
+	
+	// Spam-Only Edition (Lite Menu)
+	spamOnly := flag.Bool("spam-only", false, "Run in Spam-Only Lite Mode")
 
 	flag.Parse()
+
+	// Auto-Detection: Enable spamOnly if executable name contains "spam"
+	exePath, _ := os.Executable()
+	if strings.Contains(strings.ToLower(exePath), "spam") {
+		*spamOnly = true
+	}
 
 	if *spamCheckout {
 		ui.RunSpamCheckout(*tab, *interval, *phone)
@@ -88,6 +102,15 @@ func main() {
 		}
 	} else {
 		// Run Manager Mode
-		ui.RunManager()
+		ui.RunManager(*spamOnly)
+	}
+}
+
+func initFolders() {
+	folders := []string{"data", "logs", "tmp", "releases"}
+	for _, f := range folders {
+		if _, err := os.Stat(f); os.IsNotExist(err) {
+			os.MkdirAll(f, 0755)
+		}
 	}
 }

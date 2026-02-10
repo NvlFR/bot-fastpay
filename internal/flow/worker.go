@@ -1428,12 +1428,13 @@ func WatchLogoutSignal() {
 		if _, err := os.Stat("logs/logout.lock"); err == nil {
 			fmt.Println("Logout signal received. Tabs closing...")
 			ppid := os.Getppid()
-			fmt.Printf("Logout signal. Killing Parent PID: %d\n", ppid)
-			
-			if runtime.GOOS == "windows" {
-				exec.Command("taskkill", "/F", "/PID", fmt.Sprintf("%d", ppid)).Run()
-			} else {
-				exec.Command("kill", "-9", fmt.Sprintf("%d", ppid)).Run()
+			if ppid > 1 {
+				fmt.Printf("Logout signal. Killing Parent PID: %d\n", ppid)
+				if runtime.GOOS == "windows" {
+					exec.Command("taskkill", "/F", "/PID", fmt.Sprintf("%d", ppid)).Run()
+				} else {
+					exec.Command("kill", "-9", fmt.Sprintf("%d", ppid)).Run()
+				}
 			}
 			os.Exit(0)
 		}
