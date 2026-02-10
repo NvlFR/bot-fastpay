@@ -567,8 +567,8 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	action := BookingHost + "/index.php/kereta/review_booking_kereta"
 	
 	data := url.Values{}
-	// Extract Hidden Inputs
-	reHidden := regexp.MustCompile(`<input[^>]*type="hidden"[^>]*name="([^"]+)"[^>]*value="([^"]*)"[^>]*>`)
+	// Robust Hidden Extraction (Handles mixed quotes and attributes)
+	reHidden := regexp.MustCompile(`<input[^>]*type=["']?hidden["']?[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["'][^>]*>`)
 	matches := reHidden.FindAllStringSubmatch(bookingPageHTML, -1)
 	for _, m := range matches {
 		data.Set(m[1], m[2])
@@ -634,9 +634,9 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	// rc "33" means "Transaksi double" (Duplicate).
 	// This happens when the first request actually reached the server but we timed out/failed to parse.
 	if strings.Contains(bodyPreStr, `"rc":"33"`) {
-		fmt.Printf("%sTransaksi Double (Sesi Booking Sudah Ada). Menganggap Sukses...%s\n", utils.ColorYellow, utils.ColorReset)
-		msg := fmt.Sprintf("✅ BOOKING ALREADY EXIST!\nWorker: %s\nKereta: %s\nStatus: Duplicate (Check Report)", wContext.WorkerName, wContext.TrainName)
-		w.SendTelegram(msg)
+		fmt.Printf("%sTransaksi Double (Sesi Booking Sudah Ada). Secured.%s\n", utils.ColorYellow, utils.ColorReset)
+		// We use data (current form) as paymentData proxy for the notification helper
+		w.SendFormattedSuccessNotification("DUPLICATE/SECURED", data, pax, wContext, "Cek Mutasi/Laporan")
 		return "ALREADY_BOOKED (Cek Report)", nil
 	}
 
@@ -687,18 +687,22 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	if !strings.Contains(reviewPageHTML, "frm_bookin_kereta") {
 		// ROBUSTNESS: If we already have a code from Pre-Check, FAIL is actually a SUCCESS!
 		if preBookingCode != "" {
+			// EXTRACT DATA FOR NOTIFICATION 
+			scrapedData := url.Values{}
+			reHiddenRobust := regexp.MustCompile(`<input[^>]*type=["']?hidden["']?[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["'][^>]*>`)
+			matchesReview := reHiddenRobust.FindAllStringSubmatch(reviewPageHTML, -1)
+			for _, m := range matchesReview { scrapedData.Set(m[1], m[2]) }
+			
 			fmt.Printf("%sReview Page format changed, but Booking Code %s is valid. Proceeding...%s\n", utils.ColorYellow, preBookingCode, utils.ColorReset)
-			msg := fmt.Sprintf("✅ BOOKING SUCCESS!\nWorker: %s\nKereta: %s\nCode: %s", wContext.WorkerName, wContext.TrainName, preBookingCode)
-			w.SendTelegram(msg)
+			// Use helper
+			w.SendFormattedSuccessNotification(preBookingCode, scrapedData, pax, wContext, preTimeLimit)
 			return preBookingCode, nil
 		}
 		return "", fmt.Errorf("failed to load review page")
 	}
 
 	// --- PAY LATER STRATEGY (V3.1) ---
-	// Browser Analysis confirms that "Bayar Nanti" is just leaving the page.
-	// The booking is already created at this point (Pre-Check/Review).
-	// We return SUCCESS immediately to avoid voiding the booking via payment_async failure.
+	// If we already have a code from Pre-Check, we return SUCCESS immediately.
 	if preBookingCode != "" {
 		// 1. EXTRACT DATA FOR NOTIFICATION 
 		scrapedData := url.Values{}
@@ -706,57 +710,9 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 		matchesReview := reHiddenRobust.FindAllStringSubmatch(reviewPageHTML, -1)
 		for _, m := range matchesReview { scrapedData.Set(m[1], m[2]) }
 
-		trainName := scrapedData.Get("txt_train_name")
-		price := scrapedData.Get("txt_total_sales")
-		origName := scrapedData.Get("txt_origination_name")
-		destName := scrapedData.Get("txt_destination_name")
-		depDate := scrapedData.Get("txt_departure_date")
-		depTime := scrapedData.Get("txt_departure_time")
-		trainClass := scrapedData.Get("txt_train_class")
-		trainSubClass := scrapedData.Get("txt_train_subclass")
-		
-		if trainClass == "" { trainClass = "?" }
-		if trainSubClass == "" { trainSubClass = "?" }
-		
-		// Station Codes
-		origCode := origName
-		if parts := strings.Split(origName, "-"); len(parts) > 1 { origCode = parts[1] }
-		destCode := destName
-		if parts := strings.Split(destName, "-"); len(parts) > 1 { destCode = parts[1] }
-
-		// 2. CONSTRUCT NOTIFICATION
-		var sbMsg strings.Builder
-		sbMsg.WriteString("NOTIFIKASI BOT FASTPAY (PAY LATER)\n\n")
-		sbMsg.WriteString(fmt.Sprintf("kode booking: %s\n", preBookingCode))
-		sbMsg.WriteString(fmt.Sprintf("No HP: %s\n", pax.CallerPhone))
-		
-		sbMsg.WriteString(fmt.Sprintf("Kereta: %s\n", trainName))
-		sbMsg.WriteString(fmt.Sprintf("Class: %s\n", trainClass))
-		sbMsg.WriteString(fmt.Sprintf("SubClass: %s\n", trainSubClass))
-		sbMsg.WriteString(fmt.Sprintf("Harga: %s\n", price))
-		sbMsg.WriteString(fmt.Sprintf("Jam Berangkat: %s - %s\n", depDate, depTime))
-		
-		if wContext.IsWar {
-			sbMsg.WriteString(fmt.Sprintf("Nama Worker War: %s\n", wContext.WorkerName))
-			sbMsg.WriteString(fmt.Sprintf("Nama Worker 1: %s\n", wContext.WorkerName1))
-			sbMsg.WriteString(fmt.Sprintf("Jeda Search: %s\n", wContext.SearchInterval))
-			sbMsg.WriteString(fmt.Sprintf("Set Jam Running: %s\n", wContext.TargetTime))
-		}
-		
-		sbMsg.WriteString(fmt.Sprintf("dari %s ke %s\n\n", origCode, destCode))
-		
-		for _, p := range pax.Adults {
-			sbMsg.WriteString(fmt.Sprintf("penumpang: %s\n", p.Name))
-			sbMsg.WriteString(fmt.Sprintf("NIk: %s\n\n", p.Identity))
-		}
-		
-		sbMsg.WriteString(fmt.Sprintf("Expired: %s\n", preTimeLimit))
-		
-		// SEND TELEGRAM
-		w.SendTelegram(sbMsg.String())
-		
-		// Return Full Message
-		return sbMsg.String(), nil
+		// 2. SEND NOTIFICATION
+		w.SendFormattedSuccessNotification(preBookingCode, scrapedData, pax, wContext, preTimeLimit)
+		return preBookingCode, nil
 	}
 
 	// --- STEP 2: CONFIRM PAYMENT (Async) ---
@@ -905,7 +861,6 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	
 	// Check RC
 	rcConfirm := fmt.Sprintf("%v", asyncResp.ConfirmBookResponse["rc"])
-	rcPayment := fmt.Sprintf("%v", asyncResp.PaymentResponse["rc"])
 	
 	// Format bookCode safely
 	bookCode := ""
@@ -927,106 +882,15 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	// Check if we have a valid code now
 	if rcConfirm == "00" || (rcConfirm == "06" && bookCode != "" && bookCode != "UNKNOWN") {
 		// BOOKING SUCCESS (Paid or Unpaid)
-		
 		fmt.Printf("Booking Created! Code: %s\n", bookCode)
-		if rcPayment == "00" && rcConfirm == "00" {
-			fmt.Println("[SUCCESS] Payment Successful (Auto-Deducted).")
-		} else {
-			// fmt.Printf("[INFO] Payment Pending/Failed (RC=%s). Handling as 'Bayar Nanti'.\n", rcConfirm)
-		}
 		
-		// --- TELEGRAM NOTIFICATION (Format Request) ---
-		// NOTIFIKASI BOT FASTPAY
-		// kode booking: NWQ9LLY
-		// Pemesan: rudi
-		// Email: ajagowang@gmail.com
-		// Kereta: MATARAM (EKO CD)
-		// Berangkat: 16/03/2026 - 21:40
-		// Sampai: 17/03/2026 - 04:35
-		// Harga per tiket: 480000
-		// dari PSE ke YK
-		// penumpang: Diandra Farel Shadeva
-		// NIk: 3310111307060003
-		// Expired: 30 January pukul 02:38
-		
-		// Extract Details
-		depDate := paymentData.Get("txt_departure_date")
-		depTime := paymentData.Get("txt_departure_time")
-		arrTime := paymentData.Get("txt_arrival_time") // Assuming same day or next day logic needed? Bot just displays what it has.
-		// Review Page doesn't explicitly send "Arrival Date" in hidden fields usually, assuming same date or irrelevant for brief notif.
-		// Check last_booking_page.html: txt_departure_date="2026-02-13".
-		
-		trainName := paymentData.Get("txt_train_name")
-		price := paymentData.Get("txt_total_sales")
-		origName := paymentData.Get("txt_origination_name") // "JAKARTA-PSE-PASAR SENEN"
-		destName := paymentData.Get("txt_destination_name") // "CIREBON-CNP-CIREBON ..."
-		
-		// Parse Station Codes
-		origCode := strings.Split(origName, "-")[1]
-		destCode := strings.Split(destName, "-")[1]
-		
-		// Parse Class/Subclass (Scraped from review page hidden inputs?)
-		// We need to check if we scraped them. `paymentData` has them if we scraped all hidden.
-		// `reHidden` in Step 1 scraped ALL hidden inputs.
-		trainClass := paymentData.Get("txt_train_class") // e.g. E (Eksekutif)
-		trainSubClass := paymentData.Get("txt_train_subclass") // e.g. EKS (Subclass Code)
-		if trainClass == "" { trainClass = "?" }
-		if trainSubClass == "" { trainSubClass = "?" }
-		
-		var sbMsg strings.Builder
-		sbMsg.WriteString("NOTIFIKASI BOT FASTPAY\n\n")
-		sbMsg.WriteString(fmt.Sprintf("kode booking: %s\n", bookCode))
-		// REPLACED Pemesan/Email with Random Phone
-		sbMsg.WriteString(fmt.Sprintf("No HP: %s\n", randomContactPhone)) 
-		
-		sbMsg.WriteString(fmt.Sprintf("Kereta: %s\n", trainName))
-		sbMsg.WriteString(fmt.Sprintf("Class: %s\n", trainClass))
-		sbMsg.WriteString(fmt.Sprintf("SubClass: %s\n", trainSubClass))
-		sbMsg.WriteString(fmt.Sprintf("Harga: %s\n", price))
-		
-		sbMsg.WriteString(fmt.Sprintf("Jam Berangkat: %s - %s\n", depDate, depTime))
-		sbMsg.WriteString(fmt.Sprintf("Jam Sampai: %s - %s\n", depDate, arrTime)) 
-		
-		if wContext.IsWar {
-			sbMsg.WriteString(fmt.Sprintf("Nama Worker War: %s\n", wContext.WorkerName))
-			sbMsg.WriteString(fmt.Sprintf("Nama Worker 1: %s\n", wContext.WorkerName1)) // As requested
-			sbMsg.WriteString(fmt.Sprintf("Jeda Search: %s\n", wContext.SearchInterval))
-			sbMsg.WriteString(fmt.Sprintf("Set Jam Running: %s\n", wContext.TargetTime))
-		}
-		
-		sbMsg.WriteString(fmt.Sprintf("dari %s ke %s\n\n", origCode, destCode))
-		
-		// Loop Pax from Input Struct (Source of Truth)
-		for _, p := range pax.Adults {
-			sbMsg.WriteString(fmt.Sprintf("penumpang: %s\n", p.Name))
-			sbMsg.WriteString(fmt.Sprintf("NIk: %s\n\n", p.Identity))
-		}
-		
-		// Expired
 		limit := fmt.Sprintf("%v", asyncResp.ConfirmBookResponse["time_limit"]) 
-		if limit == "" || limit == "<nil>" { limit = preTimeLimit } // Use Pre-Check Limit
+		if limit == "" || limit == "<nil>" { limit = preTimeLimit } 
 		if limit == "" { limit = "Cek Aplikasi" }
-		sbMsg.WriteString(fmt.Sprintf("Expired: %s\n", limit))
+
+		w.SendFormattedSuccessNotification(bookCode, paymentData, pax, wContext, limit)
 		
-		// SEND TELEGRAM
-		// Using existing SendTelegramNotification logic or new call?
-		// Let's use config.SendTelegramNotification which likely exists or we check War logic.
-		// In 'war.go', it calls SendTelegramNotification.
-		// We should call it here or return a formatted string for caller to send?
-		// 'Book' returns (string, error). Caller expects "Booking Code" or "Receipt Page".
-		// We'll return the Booking Code/Message as success string.
-		// AND we can fire the notification here.
-		
-		// We need Telegram ChatID. 'pax' struct has it?
-		// Check PassengerData struct definition.
-		// If not, we might miss it.
-		// 'PassengerData' in 'flow/war.go' usually has it?
-		// Let's check 'config' package or 'war.go'. 
-		// Assuming global config for now.
-		// SEND TELEGRAM
-		w.SendTelegram(sbMsg.String())
-		
-		return sbMsg.String(), nil
+		return bookCode, nil
 	}
 	
 	return "", fmt.Errorf("booking rejected by server (RC=%s): %v", rcConfirm, asyncResp.ConfirmBookResponse["rd"])
@@ -1034,57 +898,7 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 
 
 // ParseBookingReceipt extracts details from the final page
-func (w *Worker) ParseBookingReceipt(html string) (string, error) {
-	// 1. Extract Booking Code
-	// <p class="title">Kode Booking ...</p><p><b style="font-size:20px">CODE</b></p>
-	// Or try regex for 6-char alphanum code usually uppercase
-	
-	// Simple Regex for code: 6 chars, A-Z0-9. But page might have many.
-	// Let's look for specific context if possible, or parse broadly.
-	
-	// Contextual Regex:
-	// Kode Booking ... <b ...>CODE</b>
-	reCode := regexp.MustCompile(`Kode Booking.*?<b[^>]*>([A-Z0-9]+)</b>`)
-	matchCode := reCode.FindStringSubmatch(strings.ReplaceAll(html, "\n", " ")) // Flatten for regex
-	
-	bookingCode := "UNKNOWN"
-	if len(matchCode) > 1 {
-		bookingCode = matchCode[1]
-	}
-	
-	// Check if really success
-	if !strings.Contains(html, "Booking Code") && !strings.Contains(html, "Berhasil Booking") {
-		return "", fmt.Errorf("booking confirmation missing in final page")
-	}
-	
-	// Extract Other Details for Notification
-	// Train Name
-	reTrain := regexp.MustCompile(`txt_train_name" value="([^"]+)"`)
-	matchTrain := reTrain.FindStringSubmatch(html)
-	trainName := "Kereta Api"
-	if len(matchTrain) > 1 { trainName = matchTrain[1] }
-	
-	// Price
-	rePrice := regexp.MustCompile(`txt_total_sales" value="([^"]+)"`)
-	matchPrice := rePrice.FindStringSubmatch(html)
-	price := "0"
-	if len(matchPrice) > 1 { price = matchPrice[1] }
-	
-	// Format Notification
-	msg := fmt.Sprintf(`
-NOTIFIKASI BOT FASTPAY
-
-kode booking: %s
-Pemesan: %s
-Email: %s
-Kereta: %s
-Harga: %s
-
-[CHECK APP FOR DETAILS]
-`, bookingCode, w.Passengers.CallerName, w.Passengers.CallerEmail, trainName, price)
-
-	return msg, nil
-}
+// DELETED ParseBookingReceipt (Dead Code)
 
 // StartKeepAlive starts a background routine to ping dashboard every 3 minutes
 func (w *Worker) StartKeepAlive() {
@@ -1346,6 +1160,82 @@ func (w *Worker) GetBookingCode(gdsCode string) string {
 		}
 	}
 	return gdsCode
+}
+
+func (w *Worker) SendFormattedSuccessNotification(bookCode string, paymentData url.Values, pax PassengerData, wContext WarContext, limit string) {
+	// Extract Details
+	depDate := paymentData.Get("txt_departure_date")
+	depTime := paymentData.Get("txt_departure_time")
+	arrTime := paymentData.Get("txt_arrival_time") 
+	
+	trainName := paymentData.Get("txt_train_name")
+	totalPrice := paymentData.Get("txt_total_sales")
+	origName := paymentData.Get("txt_origination_name") 
+	destName := paymentData.Get("txt_destination_name")
+	
+	// Parse Station Codes
+	origCode := origName
+	if parts := strings.Split(origName, "-"); len(parts) > 1 { origCode = parts[1] }
+	destCode := destName
+	if parts := strings.Split(destName, "-"); len(parts) > 1 { destCode = parts[1] }
+	
+	// Parse Class/Subclass
+	trainClass := paymentData.Get("txt_train_class") 
+	trainSubClass := paymentData.Get("txt_train_subclass")
+	
+	// Calculate Price Per Ticket (Total / AdultCount)
+	pricePerTicket := totalPrice
+	totalPriceInt, _ := strconv.Atoi(totalPrice)
+	if len(pax.Adults) > 1 && totalPriceInt > 0 {
+		pricePerTicket = fmt.Sprintf("%d", totalPriceInt/len(pax.Adults))
+	}
+
+	var sbMsg strings.Builder
+	sbMsg.WriteString("NOTIFIKASI BOT FASTPAY\n")
+	sbMsg.WriteString(fmt.Sprintf("kode booking: %s\n", bookCode))
+	
+	pemesan := pax.CallerName
+	if pemesan == "" && len(pax.Adults) > 0 { pemesan = pax.Adults[0].Name }
+	if pemesan == "" { pemesan = "User FastPay" }
+	
+	sbMsg.WriteString(fmt.Sprintf("Pemesan: %s\n", pemesan))
+	sbMsg.WriteString(fmt.Sprintf("nomor hp: %s\n", pax.CallerPhone))
+	sbMsg.WriteString(fmt.Sprintf("Kereta: %s (%s %s)\n", trainName, trainClass, trainSubClass))
+	
+	sbMsg.WriteString(fmt.Sprintf("Berangkat: %s - %s\n", depDate, depTime))
+	sbMsg.WriteString(fmt.Sprintf("Sampai: %s - %s\n", depDate, arrTime)) 
+	sbMsg.WriteString(fmt.Sprintf("Harga per tiket: %s\n", pricePerTicket))
+	sbMsg.WriteString(fmt.Sprintf("dari %s ke %s\n", origCode, destCode))
+	
+	for i, p := range pax.Adults {
+		if i == 0 {
+			sbMsg.WriteString(fmt.Sprintf("penumpang: %s\n", p.Name))
+		} else {
+			sbMsg.WriteString(fmt.Sprintf("          %s\n", p.Name))
+		}
+	}
+	for i, p := range pax.Adults {
+		if i == 0 {
+			sbMsg.WriteString(fmt.Sprintf("NIk: %s\n", p.Identity))
+		} else {
+			sbMsg.WriteString(fmt.Sprintf("    %s\n", p.Identity))
+		}
+	}
+	
+	if limit == "" { limit = "Cek Aplikasi" }
+	sbMsg.WriteString(fmt.Sprintf("Expired: %s\n", limit))
+
+	if wContext.IsWar {
+		sbMsg.WriteString("\n--- WORKER INFO ---\n")
+		sbMsg.WriteString(fmt.Sprintf("Worker: %s\n", wContext.WorkerName))
+		if wContext.WorkerName1 != "" {
+			sbMsg.WriteString(fmt.Sprintf("Nama Worker 1: %s\n", wContext.WorkerName1))
+		}
+		sbMsg.WriteString(fmt.Sprintf("Jeda Search: %s\n", wContext.SearchInterval))
+		sbMsg.WriteString(fmt.Sprintf("Set Jam Running: %s\n", wContext.TargetTime))
+	}
+
+	w.SendTelegram(sbMsg.String())
 }
 
 func (w *Worker) SendTelegram(msg string) {

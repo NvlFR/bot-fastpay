@@ -5,8 +5,11 @@ import (
 	"math/rand"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
+
+var logMu sync.Mutex
 
 func init() {
 	rand.Seed(time.Now().UnixNano())
@@ -83,8 +86,11 @@ func RandomPhone() string {
 	return prefix + suffix
 }
 
-// AppendLog writes a message to a file with a timestamp.
+// AppendLog writes a message to a file with a timestamp. Thread-safe.
 func AppendLog(filename, msg string) {
+	logMu.Lock()
+	defer logMu.Unlock()
+	
 	f, err := os.OpenFile(filename, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil { return }
 	defer f.Close()
