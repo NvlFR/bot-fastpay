@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -28,6 +29,11 @@ const (
 	// Host is kept for backward compatibility alias if needed, or removed.
 	// We will replace usage of Host with appropriate one.
 	Host        = AuthHost 
+)
+
+var (
+	// SessionMutex prevents concurrent writes to active_session.json and simultaneous logins
+	SessionMutex sync.Mutex
 )
 
 type Worker struct {
@@ -633,17 +639,21 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 
 	// --- ROBUSTNESS FIX (H-45 Sniper) ---
 	// rc "33" means "Transaksi double" (Duplicate).
-	// This happens when the first request actually reached the server but we timed out/failed to parse.
 	if strings.Contains(bodyPreStr, `"rc":"33"`) {
-		fmt.Printf("%sTransaksi Double (Sesi Booking Sudah Ada). Secured.%s\n", utils.ColorYellow, utils.ColorReset)
-		// We use data (current form) as paymentData proxy for the notification helper
-		w.SendFormattedSuccessNotification("DUPLICATE/SECURED", data, pax, wContext, "Cek Mutasi/Laporan")
-		return "ALREADY_BOOKED (Cek Report)", nil
+		fmt.Printf("%sTransaksi Double (Sesi Booking Sudah Ada). Recovering PNR...%s\n", utils.ColorYellow, utils.ColorReset)
+		realCode := w.FetchLatestBookingCode()
+		w.SendFormattedSuccessNotification(realCode, data, pax, wContext, "Cek Mutasi/Laporan")
+		return "ALREADY_BOOKED: " + realCode, nil
 	}
 
+	serverMsg := "failed to load review page"
 	if !strings.Contains(bodyPreStr, `"rc":"00"`) {
-		fmt.Printf("Async Pre-Check Failed: %s\n", bodyPreStr)
-		// return "", fmt.Errorf("async pre-check failed: %s", bodyPreStr)
+		// Extract server message (RD) for better debugging
+		reRD := regexp.MustCompile(`"rd":"([^"]*)"`)
+		if m := reRD.FindStringSubmatch(bodyPreStr); len(m) > 1 {
+			serverMsg = m[1]
+		}
+		fmt.Printf("Async Pre-Check: %s\n", serverMsg)
 	}
 	
 	// Success! Inject response into 'response_data_async'
@@ -657,14 +667,12 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 		preTimeLimit = preResp.Response.Data.TimeLimit
 		if preBookingCode != "" {
 			fmt.Printf("%sBooking Code Captured via Pre-Check: %s%s\n", utils.ColorGreen, preBookingCode, utils.ColorReset)
+			// Ensure it's in the main form for the next POST
+			data.Set("txt_kode_booking", preBookingCode)
 		}
 	}
 
 	// 2. POST to Review Page
-	// Note: In some high-speed scenarios, Step 2 might fail/redirect incorrectly,
-	// but if we already have preBookingCode, we are SAFE.
-	// fmt.Printf("[DEBUG] Step 1b: Submitting Main Form (%s)\n", action)
-	
 	req, err := http.NewRequest("POST", action, strings.NewReader(data.Encode()))
 	if err != nil { return "", err }
 	
@@ -686,34 +694,13 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	
 	// Check if we are on Review Page
 	if !strings.Contains(reviewPageHTML, "frm_bookin_kereta") {
-		// ROBUSTNESS: If we already have a code from Pre-Check, FAIL is actually a SUCCESS!
-		if preBookingCode != "" {
-			// EXTRACT DATA FOR NOTIFICATION 
-			scrapedData := url.Values{}
-			reHiddenRobust := regexp.MustCompile(`<input[^>]*type=["']?hidden["']?[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["'][^>]*>`)
-			matchesReview := reHiddenRobust.FindAllStringSubmatch(reviewPageHTML, -1)
-			for _, m := range matchesReview { scrapedData.Set(m[1], m[2]) }
-			
-			fmt.Printf("%sReview Page format changed, but Booking Code %s is valid. Proceeding...%s\n", utils.ColorYellow, preBookingCode, utils.ColorReset)
-			// Use helper
-			w.SendFormattedSuccessNotification(preBookingCode, scrapedData, pax, wContext, preTimeLimit)
-			return preBookingCode, nil
+		// Use the server message if we don't have a code
+		if preBookingCode == "" {
+			return "", fmt.Errorf("%s", serverMsg)
 		}
-		return "", fmt.Errorf("failed to load review page")
-	}
-
-	// --- PAY LATER STRATEGY (V3.1) ---
-	// If we already have a code from Pre-Check, we return SUCCESS immediately.
-	if preBookingCode != "" {
-		// 1. EXTRACT DATA FOR NOTIFICATION 
-		scrapedData := url.Values{}
-		reHiddenRobust := regexp.MustCompile(`<input[^>]*type=["']?hidden["']?[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["'][^>]*>`)
-		matchesReview := reHiddenRobust.FindAllStringSubmatch(reviewPageHTML, -1)
-		for _, m := range matchesReview { scrapedData.Set(m[1], m[2]) }
-
-		// 2. SEND NOTIFICATION
-		w.SendFormattedSuccessNotification(preBookingCode, scrapedData, pax, wContext, preTimeLimit)
-		return preBookingCode, nil
+		// If we HAVE a preBookingCode but review page failed, 
+		// we STILL attempt to proceed to payment_async (below) if possible,
+		// but since we need scrapedData from review page, we might have to fallback.
 	}
 
 	// --- STEP 2: CONFIRM PAYMENT (Async) ---
@@ -773,6 +760,11 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 		val := scrapedData.Get(key)
 		// Note: Browser sends empty string if value is empty/missing
 		paymentData.Set(key, val)
+	}
+
+	// ROBUSTNESS: Inject Pre-Check Code if review page missed it
+	if preBookingCode != "" && paymentData.Get("txt_kode_booking") == "" {
+		paymentData.Set("txt_kode_booking", preBookingCode)
 	}
 
 	// MANUAL POPULATION (Fix RC=11)
@@ -1171,6 +1163,31 @@ func (w *Worker) GetBookingCode(gdsCode string) string {
 		}
 	}
 	return gdsCode
+}
+
+// FetchLatestBookingCode pulls the very last booking from history (for recovery)
+func (w *Worker) FetchLatestBookingCode() string {
+	data := url.Values{}
+	data.Set("sort", "id")
+	data.Set("order", "desc") // GET NEWEST
+	data.Set("offset", "0")
+	data.Set("limit", "1")
+	
+	headers := w.Headers(true, "", "")
+	resp, err := w.Client.Request("POST", BookingHost+"/transaction/booking-rail/search-route", headers, []byte(data.Encode()))
+	if err != nil { return "CHECK_MANUAL" }
+	
+	var res map[string]interface{}
+	json.Unmarshal([]byte(resp), &res)
+	
+	if dataList, ok := res["data"].([]interface{}); ok && len(dataList) > 0 {
+		if item, ok := dataList[0].(map[string]interface{}); ok {
+			if code, ok := item["BOOK_CODE"].(string); ok {
+				return code
+			}
+		}
+	}
+	return "CHECK_MANUAL"
 }
 
 func (w *Worker) SendFormattedSuccessNotification(bookCode string, paymentData url.Values, pax PassengerData, wContext WarContext, limit string) {

@@ -177,6 +177,9 @@ func (w *Worker) Signout(csrf string) {
 
 // Helper to save session
 func (w *Worker) saveCookieToDisk() {
+	SessionMutex.Lock()
+	defer SessionMutex.Unlock()
+
 	var allCookies []*http.Cookie
 	
 	uAuth, _ := url.Parse(AuthHost)
@@ -219,6 +222,9 @@ func (w *Worker) saveCookieToDisk() {
 
 // BridgeLogin performs the SSO handshake from Loket2 to Tiket
 func (w *Worker) BridgeLogin() error {
+	SessionMutex.Lock()
+	defer SessionMutex.Unlock()
+
 	// utils.Eco(fmt.Sprintf("[%d] Bridging Session to Tiket FastPay...\n", w.TaskID), 5*time.Millisecond)
 
 	// 1. Get the Redirect Page (Handshake trigger)
@@ -345,8 +351,6 @@ func (w *Worker) VisitDashboard() error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	
 	defer resp.Body.Close()
 	
 	// Read body to detect lock

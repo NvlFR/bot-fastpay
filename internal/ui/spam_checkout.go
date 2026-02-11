@@ -186,6 +186,12 @@ func RunSpamCheckout(tabNum string, interval int, phone string) {
 			continue
 		}
 		
+		if currentQuota == "0" {
+			fmt.Println(" [Habis (Sisa 0)] Retrying...")
+			time.Sleep(intervalMs)
+			continue
+		}
+
 		fmt.Printf(" [Sisa: %s] ", currentQuota)
 		fmt.Printf(" %sAVAILABLE!%s Booking (ID: %s)...\n", utils.ColorGreen, utils.ColorReset, currentID)
 		
