@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"bot_kai/internal/config"
@@ -51,7 +52,8 @@ func main() {
 
 	// Auto-Detection: Enable spamOnly if executable name contains "spam"
 	exePath, _ := os.Executable()
-	if strings.Contains(strings.ToLower(exePath), "spam") {
+	exeName := strings.ToLower(filepath.Base(exePath))
+	if strings.Contains(exeName, "spam") {
 		*spamOnly = true
 	}
 

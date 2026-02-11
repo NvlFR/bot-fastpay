@@ -129,7 +129,8 @@ func RunManager(liteMode bool) {
 		
 		if liteMode {
 			fmt.Println("1. Spam Check Out")
-			fmt.Println("2. Logout")
+			fmt.Println("2. List Data")
+			fmt.Println("3. Logout")
 			fmt.Printf("   %sPilih Menu :: %s", utils.ColorYellow, utils.ColorReset)
 		} else {
 			fmt.Println("1. add new worker H-45")
@@ -147,6 +148,8 @@ func RunManager(liteMode bool) {
 			case "1":
 				PromptSpamCheckout(activeAccount)
 			case "2":
+				ListWarWorkers(activeAccount)
+			case "3":
 				handleLogout()
 			}
 		} else {
@@ -176,35 +179,47 @@ func handleLogout() {
 }
 
 func spawnLoader(jsonFile string) {
-	// Get safe binary path
+	SpawnTab("Worker "+jsonFile, []string{"-load", jsonFile})
+}
+
+func SpawnTab(title string, args []string) {
 	bin, err := os.Executable()
 	if err != nil {
-		bin = "./bot_app"
-		if runtime.GOOS == "windows" { bin = "bot_app.exe" }
+		bin = "bot_app.exe"
 	}
 
-	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
-		cmd = exec.Command("cmd", "/C", "start", "Worker "+jsonFile, "cmd", "/k", bin, "-load", jsonFile)
+		// Proper START command syntax in Go for Windows:
+		// cmd /C start "TITLE WITH SPACE" cmd /k "ABS_PATH_TO_EXE" args...
+		// 1. Title must have a space or be explicitly quoted to be seen as a title.
+		// 2. We use 'cmd /k' so the window stays open for the user to see results/errors.
+		runArgs := []string{"/C", "start", "FastPay " + title, "cmd", "/k", bin}
+		runArgs = append(runArgs, args...)
+		
+		fmt.Printf("[DEBUG] Windows Spawn: cmd %s\n", strings.Join(runArgs, " "))
+		
+		cmd := exec.Command("cmd", runArgs...)
+		
+		// CRITICAL: Preserve current working directory for the child process
+		if cwd, err := os.Getwd(); err == nil {
+			cmd.Dir = cwd
+		}
+		
+		cmd.Start()
 	} else {
-		cmdStr := fmt.Sprintf("'%s' -load '%s'; exec bash", bin, jsonFile)
+		// Linux: gnome-terminal or xterm
+		cmdStr := fmt.Sprintf("'%s' %s; exec bash", bin, strings.Join(args, " "))
+		var cmd *exec.Cmd
 		if _, err := exec.LookPath("gnome-terminal"); err == nil {
 			cmd = exec.Command("gnome-terminal", "--", "bash", "-c", cmdStr)
 		} else {
 			cmd = exec.Command("xterm", "-e", cmdStr)
 		}
+		cmd.Start()
 	}
-	cmd.Start()
 }
 
 func spawnWorkerV2(name, org, des, date, adult, infant, code, class, subclass, email string) {
-	// Get safe binary path
-	bin, err := os.Executable()
-	if err != nil {
-		bin = "./bot_app"
-		if runtime.GOOS == "windows" { bin = "bot_app.exe" }
-	}
-
 	args := []string{
 		"-worker",
 		"-name", name,
@@ -219,32 +234,7 @@ func spawnWorkerV2(name, org, des, date, adult, infant, code, class, subclass, e
 		"-email", email,
 	}
 
-	var cmd *exec.Cmd
-
-	if runtime.GOOS == "windows" {
-		// FORCE relative path to avoid "UNC Path" issues on weird drives
-		bin = "bot_app.exe"
-		
-		// Use slice for args to let Go handle clean quoting
-		// Quote the title explicitly for START
-		runArgs := []string{"/C", "start", "\"Worker " + name + "\"", "cmd", "/k", bin}
-		runArgs = append(runArgs, args...)
-		cmd = exec.Command("cmd", runArgs...)
-	} else {
-		// Linux: gnome-terminal or xterm
-		cmdStr := fmt.Sprintf("'%s' %s; exec bash", bin, strings.Join(args, " "))
-		
-		if _, err := exec.LookPath("gnome-terminal"); err == nil {
-			cmd = exec.Command("gnome-terminal", "--", "bash", "-c", cmdStr)
-		} else {
-			cmd = exec.Command("xterm", "-e", cmdStr)
-		}
-	}
-
-	err = cmd.Start()
-	if err != nil {
-		fmt.Printf("Failed to spawn worker: %v\n", err)
-	}
+	SpawnTab("Worker "+name, args)
 }
 
 func PromptSpamCheckout(acc *config.Account) {
@@ -256,12 +246,6 @@ func PromptSpamCheckout(acc *config.Account) {
 }
 
 func SpawnSpamCheckout(tab string, interval int, phone string) {
-	bin, err := os.Executable()
-	if err != nil {
-		bin = "./bot_app"
-		if runtime.GOOS == "windows" { bin = "bot_app.exe" }
-	}
-
 	args := []string{
 		"-spam-checkout",
 		"-tab", tab,
@@ -269,21 +253,7 @@ func SpawnSpamCheckout(tab string, interval int, phone string) {
 		"-phone", phone,
 	}
 
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		bin = "bot_app.exe" // Force relative
-		runArgs := []string{"/C", "start", "\"Spam-" + tab + "\"", "cmd", "/k", bin}
-		runArgs = append(runArgs, args...)
-		cmd = exec.Command("cmd", runArgs...)
-	} else {
-		cmdStr := fmt.Sprintf("'%s' %s; exec bash", bin, strings.Join(args, " "))
-		if _, err := exec.LookPath("gnome-terminal"); err == nil {
-			cmd = exec.Command("gnome-terminal", "--", "bash", "-c", cmdStr)
-		} else {
-			cmd = exec.Command("xterm", "-e", cmdStr)
-		}
-	}
-	cmd.Start()
+	SpawnTab("Spam Tab "+tab, args)
 	fmt.Printf("[INFO] Tab %s launched.\n", tab)
 }
 func PromptImportSession(acc *config.Account) {

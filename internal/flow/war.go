@@ -131,8 +131,13 @@ func (w *Worker) RunWar(war config.WarWorker) {
 					} else {
 						isMatch = (tNo == data.TrainID)
 					}
+					
+					isAvailable := true
+					if v, ok := item["available"].(bool); ok {
+						isAvailable = v
+					}
 
-					if isMatch {
+					if isMatch && isAvailable {
 						log(fmt.Sprintf("TARGET FOUND! (ID: %s). Booking...", tNo))
 						
 

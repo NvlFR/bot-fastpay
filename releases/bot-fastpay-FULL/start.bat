@@ -1,1 +1,4 @@
-@echo off\ntitle FASTPAY BOT V5.4\nbot-fastpayV5.4.exe\npause
+@echo off
+title FASTPAY BOT V5.7
+bot-fastpayV5.7.exe
+pause

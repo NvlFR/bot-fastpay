@@ -345,8 +345,9 @@ func (w *Worker) Search() ([]interface{}, error) {
 		if sched["subclass"] == nil { sched["subclass"] = "N/A" }
 
 		// Check Availability
+		sched["available"] = true
 		if strings.Contains(f, "disabled=\"disabled\"") || strings.Contains(f, "Tidak Tersedia") || strings.Contains(f, "Kursi Habis") {
-			continue // Still skip sold out for initial list, but keeping parser robust
+			sched["available"] = false
 		}
 
 		if _, ok := sched["train_no"]; ok {
@@ -963,11 +964,21 @@ func (w *Worker) RunSearchAndBookLoop() {
 			tClass := fmt.Sprintf("%v", sched["class"])
 			tNo := fmt.Sprintf("%v", sched["train_no"])
 			
+			// Must match ID AND be available
+			isAvailable := true
+			if v, ok := sched["available"].(bool); ok {
+				isAvailable = v
+			}
+
 			// STRICT MATCHING LOGIC (Sniper)
 			match := true
 			
+			if !isAvailable {
+				match = false
+			}
+
 			// 1. Train Code/No (ALWAYS REQUIRED)
-			if w.Config.TrainCode != "" {
+			if match && w.Config.TrainCode != "" {
 				if !strings.Contains(strings.ToUpper(tName), strings.ToUpper(w.Config.TrainCode)) {
 					match = false
 				}

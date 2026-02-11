@@ -1,1 +1,4 @@
-@echo off\ntitle FASTPAY BOT (SPAM EDITION)\nbot-fastpay-spam.exe\npause
+@echo off
+title FASTPAY BOT (SPAM EDITION)
+bot-fastpay-spam.exe
+pause

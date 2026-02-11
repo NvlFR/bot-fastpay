@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"io/ioutil"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 )
@@ -166,24 +164,11 @@ func ListWarWorkers(activeAccount *config.Account) {
 
 // SpawnWarWorker launches a specialized war process
 func SpawnWarWorker(jsonFile string, phone string) {
-    // ... (Keep existing Logic but check path)
-	bin, err := os.Executable()
-	if err != nil { bin = "./bot_app" }
-
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		bin = "bot_app.exe" // Force relative
-		// Quote the title explicitly
-		cmd = exec.Command("cmd", "/C", "start", "\"WAR "+jsonFile+"\"", "cmd", "/k", bin, "-war", jsonFile, "-phone", phone)
-	} else {
-		cmdStr := fmt.Sprintf("'%s' -war '%s' -phone '%s'; exec bash", bin, jsonFile, phone)
-		if _, err := exec.LookPath("gnome-terminal"); err == nil {
-			cmd = exec.Command("gnome-terminal", "--", "bash", "-c", cmdStr)
-		} else {
-			cmd = exec.Command("xterm", "-e", cmdStr)
-		}
+	args := []string{
+		"-war", jsonFile,
+		"-phone", phone,
 	}
-	cmd.Start()
+	SpawnTab("WAR "+jsonFile, args)
 	fmt.Println("War Worker Launched.")
 }
 

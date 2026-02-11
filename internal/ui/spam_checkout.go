@@ -107,7 +107,16 @@ func RunSpamCheckout(tabNum string, interval int, phone string) {
 		tID := fmt.Sprintf("%v", item["train_no"])
 		tQuota := fmt.Sprintf("%v", item["quota"])
 
+		isAvailable := true
+		if v, ok := item["available"].(bool); ok {
+			isAvailable = v
+		}
+
 		classInfo := fmt.Sprintf("%s (%s)", tClass, tSub)
+		if !isAvailable {
+			classInfo = fmt.Sprintf("%s %s[SOLD OUT]%s", classInfo, utils.ColorRed, utils.ColorReset)
+		}
+
 		fmt.Fprintf(wTab, "%d\t| %s\t| %s\t| %s\t| %s\t| %s\t| %s\n", i+1, tName, classInfo, tTime, tPrice, tQuota, tID)
 		validSchedules = append(validSchedules, item)
 	}
