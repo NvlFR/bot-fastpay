@@ -175,11 +175,8 @@ func (w *Worker) Signout(csrf string) {
 	w.Client.Request("GET", endpoint, headers, nil)
 }
 
-// Helper to save session
-func (w *Worker) saveCookieToDisk() {
-	SessionMutex.Lock()
-	defer SessionMutex.Unlock()
-
+// Internal helper to save session without locking (use when already locked)
+func (w *Worker) saveCookieToDiskInternal() {
 	var allCookies []*http.Cookie
 	
 	uAuth, _ := url.Parse(AuthHost)
@@ -218,6 +215,13 @@ func (w *Worker) saveCookieToDisk() {
 	} else {
 		fmt.Println("[DEBUG] Warning: No cookies found to save!")
 	}
+}
+
+// Helper to save session with locking
+func (w *Worker) saveCookieToDisk() {
+	SessionMutex.Lock()
+	defer SessionMutex.Unlock()
+	w.saveCookieToDiskInternal()
 }
 
 // BridgeLogin performs the SSO handshake from Loket2 to Tiket
@@ -286,7 +290,7 @@ func (w *Worker) BridgeLogin() error {
 	// Check for SUCCESS markers
 	// If successful, we should see "Logout" or the search page "Hasil Pencarian"
 	if strings.Contains(resPost, "Logout") || strings.Contains(resPost, "kereta") {
-		w.saveCookieToDisk()
+		w.saveCookieToDiskInternal() // USE INTERNAL (Already Locked)
 		return nil
 	}
 	

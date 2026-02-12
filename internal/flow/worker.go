@@ -640,8 +640,21 @@ func (w *Worker) Book(bookingPageHTML string, pax PassengerData, wContext WarCon
 	// --- ROBUSTNESS FIX (H-45 Sniper) ---
 	// rc "33" means "Transaksi double" (Duplicate).
 	if strings.Contains(bodyPreStr, `"rc":"33"`) {
-		fmt.Printf("%sTransaksi Double (Sesi Booking Sudah Ada). Recovering PNR...%s\n", utils.ColorYellow, utils.ColorReset)
+		fmt.Printf("%sTransaksi Double (Sesi Booking Sudah Ada). Waiting for server to sync...%s\n", utils.ColorYellow, utils.ColorReset)
+		
+		// Delay 3 seconds to allow server to index the recent booking in history
+		time.Sleep(3 * time.Second)
+		
 		realCode := w.FetchLatestBookingCode()
+		
+		// Retry once if still CHECK_MANUAL (sometimes server is slow)
+		if realCode == "CHECK_MANUAL" {
+			fmt.Printf("[DEBUG] PNR still sync-ing, retrying in 2s...\n")
+			time.Sleep(2 * time.Second)
+			realCode = w.FetchLatestBookingCode()
+		}
+
+		fmt.Printf("[SUCCESS] PNR Recovered: %s\n", realCode)
 		w.SendFormattedSuccessNotification(realCode, data, pax, wContext, "Cek Mutasi/Laporan")
 		return "ALREADY_BOOKED: " + realCode, nil
 	}
