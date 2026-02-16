@@ -47,7 +47,7 @@ func main() {
 	fmt.Printf("[INFO] Found %d trains. Selecting First.\n", len(trains))
 
 	// 4. Select Train (POST to booking_kereta) -> Returns Booking Page Form
-	bookingHTML, err := w.SelectTrain(0)
+	bookingHTML, err := w.SelectTrain("0") // Changed from 0 to "0"
 	if err != nil { panic(err) }
 	// ioutil.WriteFile("debug_booking_page.html", []byte(bookingHTML), 0644)
 

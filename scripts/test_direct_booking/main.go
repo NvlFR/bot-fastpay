@@ -98,7 +98,7 @@ func main() {
 	fmt.Println("\n[STEP 2] Selecting Train (Library Integration Test)...")
 	
 	// Try to select index 0
-	bookingPageHTML, err := w.SelectTrain(0)
+	bookingPageHTML, err := w.SelectTrain("0") // Changed from 0 to "0"
 	if err != nil {
 		fmt.Printf("[FAIL] SelectTrain Error: %v\n", err)
 		return

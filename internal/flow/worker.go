@@ -106,15 +106,26 @@ func (w *Worker) SetCookie(cookieStr string) {
 		// Split Name=Value
 		kv := strings.SplitN(part, "=", 2)
 		if len(kv) == 2 {
+			name := strings.TrimSpace(kv[0])
+			val := strings.TrimSpace(kv[1])
+
 			cookies = append(cookies, &http.Cookie{
-				Name: kv[0], 
-				Value: kv[1], 
-				Path: "/", 
-				Domain: u.Hostname(), 
+				Name: name, Value: val, Path: "/", Domain: u.Hostname(),
 			})
 			
+			// SPECIAL FIX: Transition ci_session <-> ci_sessions for HTTP Side too
+			if name == "ci_sessions" {
+				cookies = append(cookies, &http.Cookie{
+					Name: "ci_session", Value: val, Path: "/", Domain: u.Hostname(),
+				})
+			} else if name == "ci_session" {
+				cookies = append(cookies, &http.Cookie{
+					Name: "ci_sessions", Value: val, Path: "/", Domain: u.Hostname(),
+				})
+			}
+			
 			// If it's tiket domain, apply there too if we are forcing it
-			if strings.Contains(kv[0], "ci_session") && strings.Contains(kv[1], "token_fastravel") {
+			if strings.Contains(name, "ci_session") && strings.Contains(val, "token_fastravel") {
 				uTiket, _ := url.Parse(BookingHost)
 				cookiesTiket := []*http.Cookie{
 					{Name: kv[0], Value: kv[1], Path: "/", Domain: uTiket.Hostname()},
@@ -228,6 +239,8 @@ func (w *Worker) Search() ([]interface{}, error) {
 	data.Set("txt_tgl_berangkat", dateStr)
 	data.Set("cbo_jml_dewasa", strconv.Itoa(w.Config.AdultQuantity))
 	data.Set("cbo_jml_bayi", strconv.Itoa(w.Config.InfantQuantity))
+	data.Set("enkripsi", "")
+	data.Set("data_url_get_enkrip", "")
 	
 	// Headers for Form Submit
 	req, err := http.NewRequest("POST", action, strings.NewReader(data.Encode()))
@@ -384,7 +397,8 @@ func (w *Worker) GetSearchForm() (string, map[string]string, error) {
 	html := bodyStr
 	
 	// Check Session Lock BEFORE scraping
-	if strings.Contains(html, "mode kunci otomatis") || strings.Contains(html, "halaman reservasi Anda akan terkunci") {
+	if strings.Contains(html, "mode kunci otomatis") || strings.Contains(html, "halaman reservasi Anda akan terkunci") ||
+		strings.Contains(html, "Masuk Ke Akun") || strings.Contains(html, "login_page") {
 		return "", nil, fmt.Errorf("SESSION_LOCKED")
 	}
 	

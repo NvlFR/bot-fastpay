@@ -1,0 +1,112 @@
+# HYBRID ENGINE V6.2 - ARCHITECTURE & LOGIC DOCUMENTATION
+# Focus: Universal Stability, Cross-Tab Identity, & Self-Healing Session
+
+================================================================================
+I. OBJECTIVE UTAMA
+================================================================================
+Menghilangkan deteksi "Session Hijacking" oleh server FastPay dengan cara
+sinkronisasi identitas (User-Agent) di seluruh tab browser dan mengaktifkan 
+mekanisme Re-Bridging otomatis jika sesi terputus (Kick/Logout).
+
+================================================================================
+II. PILAR STABILITAS V6.2
+================================================================================
+1. UNIVERSAL USER-AGENT: Seluruh tab WAJIB menggunakan UA yang sama persis.
+2. PRE-INJECTION RITUAL: Session harus disuntik sebelum server melihat robot.
+3. SILENT AUTO-RECOVERY: Robot bisa memperbaiki sesi sendiri tanpa restart.
+
+================================================================================
+III. LOGIKA FLOW DETAIL
+================================================================================
+
+--------------------------------------------------------------------------------
+1. ENTRY POINT: SESSION IMPORT
+--------------------------------------------------------------------------------
+Fungsi: Save dan Verifikasi awal session dari browser manual user.
+
+START IMPORT_LOGIC:
+    - INPUT User-Agent (Chrome 143/Lainnya)
+    - INPUT Cookie String (uuid, ci_session, ci_sessions, dll)
+    - SAVE ke "logs/active_session.json" (Sebagai Blueprint Utama)
+    
+    // Test Pre-Check (HTTP Mode)
+    DO HTTP_GET "https://loket2.../main/travel/kereta"
+    MATCH "JWT/token_fastravel" in response?
+    YES -> "Session Valid, Siap Tempur."
+    NO  -> "Session Expired, Silakan Update Cookie."
+END
+
+--------------------------------------------------------------------------------
+2. MASTER RITUAL: PRE-INJECTION (OpenSearchPage)
+--------------------------------------------------------------------------------
+Fungsi: Mempersiapkan tab utama ("Induk") dengan identitas yang benar.
+
+START RITUAL:
+    1. Buka Tab Baru (Halaman Kosong / About:Blank).
+    2. SET tab.UserAgent = Blueprint.UA (Mencegah deteksi identitas default robot).
+    
+    3. PARSE & CLEAN COOKIE:
+        - Jika ada 2 `ci_session`, robot pilih yang isinya Serialized PHP.
+        - SINKRONISASI: `ci_session` (Tiket) <=> `ci_sessions` (Portal).
+        - TARGET: Suntik ke ".bmsecure.id" (Broad) & "loket2..." (Specific).
+        
+    4. Navigasi ke "https://loket2-fastpay.bmsecure.id/" (Portal).
+    5. TUNGGU STABLE: Biarkan server mengenali browser sebagai user yang sah.
+    
+    6. Navigasi ke "https://tiket-fastpay.bmsecure.id/kereta" (Tiket).
+    7. CHECK REDIRECT: Jika kelempar ke login, ulangi ritual dari point 4.
+END
+
+--------------------------------------------------------------------------------
+3. CROSS-TAB IDENTITY SYNC (Multi-Target)
+--------------------------------------------------------------------------------
+Fungsi: Mencegah sesi putus saat menjalankan banyak target sekaligus.
+
+START SPAWN_TARGET_TAB:
+    - GUNAKAN be.NewPage() (Kustom Konstruktor).
+    - NewPage OTOMATIS set User-Agent = Blueprint.UA SEBELUM buka URL.
+    - Ini memastikan tab "pse-bengawan" tidak terlihat beda dari tab "Induk".
+END
+
+--------------------------------------------------------------------------------
+4. THE SEARCH LOOP & SELF-HEALING (runSingleHybridLoop)
+--------------------------------------------------------------------------------
+Fungsi: Proses scanning tiket dan pemulihan sesi otomatis.
+
+START SCANNING:
+    LOOP:
+        - RESET Form (Input stasiun PSE -> CNP).
+        - SCAN Hasil (ExtractResults).
+        
+        IF results == "SESSION_EXPIRED":
+            PRINT "Sesi Terputus! Memulai Self-Healing..."
+            DO RITUAL (Point 2) secara background.
+            CONTINUE LOOP (Ulangi Reset Form).
+            
+        IF Ticket Available:
+            PRINT "Target Confirmed! Launching Sniper..."
+            DO HTTP_BOOK (Hit via Backend Client).
+            BREAK (Reset stasiun sesuai permintaan user).
+        
+        ELSE:
+            SLEEP 1s & REPEAT.
+END
+
+================================================================================
+IV. DETEKSI LOGOUT (ExtractResults)
+================================================================================
+Robot menggunakan dua lapis deteksi untuk mengetahui apakah sesi masih aktif:
+
+1. LAYER URL: 
+   - Cek apakah URL berubah jadi ".../admin/logout" atau ".../login".
+   
+2. LAYER DOM (Anti-Overlay):
+   - Cek apakah muncul tulisan "Mode Kunci Otomatis" atau "Halaman Terkunci".
+   - Deteksi ini dilakukan SETIAP DETIK sebelum proses scraping data dimulai.
+
+================================================================================
+V. KESIMPULAN
+================================================================================
+Dengan V6.2, robot tidak lagi "buta" saat kena kick. Dia punya mata (Detect) 
+dan punya obat (Auto-Ritual) untuk tetap online selamanya selama cookie 
+yang di-import masih valid di server.

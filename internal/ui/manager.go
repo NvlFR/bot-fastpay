@@ -128,9 +128,10 @@ func RunManager(liteMode bool) {
 		utils.Eco(fmt.Sprintf("\n%s=== MENU UTAMA %s===%s\n", utils.ColorPurple, (func()string{if liteMode{return "(SPAM EDITION) "};return ""})(), utils.ColorReset), 0)
 		
 		if liteMode {
-			fmt.Println("1. Spam Check Out")
-			fmt.Println("2. List Data")
-			fmt.Println("3. Logout")
+			fmt.Println("1. Spam Check Out (Interactive)")
+			fmt.Println("2. V6.0 Hybrid Spam (MASTER BROWSER)")
+			fmt.Println("3. List Data")
+			fmt.Println("4. Logout")
 			fmt.Printf("   %sPilih Menu :: %s", utils.ColorYellow, utils.ColorReset)
 		} else {
 			fmt.Println("1. add new worker H-45")
@@ -145,26 +146,71 @@ func RunManager(liteMode bool) {
 
 		if liteMode {
 			switch choice {
-			case "1":
-				PromptSpamCheckout(activeAccount)
-			case "2":
-				ListWarWorkers(activeAccount)
-			case "3":
-				handleLogout()
+			case "1": PromptSpamCheckout(activeAccount)
+			case "2": promptHybridSpam(activeAccount.PhoneNumber)
+			case "3": ListWarWorkers(activeAccount)
+			case "4": handleLogout()
 			}
 		} else {
 			switch choice {
-			case "1":
-				AddWarWorker(activeAccount)
-			case "2":
-				ListWarWorkers(activeAccount)
-			case "3":
-				PromptSpamCheckout(activeAccount)
-			case "4":
-				handleLogout()
+			case "1": AddWarWorker(activeAccount)
+			case "2": ListWarWorkers(activeAccount)
+			case "3": PromptSpamCheckout(activeAccount)
+			case "4": handleLogout()
 			}
 		}
 	}
+}
+
+func promptHybridSpam(phone string) {
+	fmt.Println("\n--- V6.0 HYBRID SPAM CONFIG ---")
+	fmt.Println("1. Input Manual (Interactive)")
+	fmt.Println("2. Load Bulk Config (data/bulk_spam.json)")
+	
+	choice := promptManual("Pilih :: ")
+	
+	headlessStr := promptManual("Visual Mode (on/off) [Default: off] :: ")
+	headless := true
+	if strings.ToLower(headlessStr) == "on" { headless = false }
+
+	var targets []config.BulkSpamTarget
+
+	if choice == "2" {
+		var err error
+		targets, err = config.LoadBulkSpam("data/bulk_spam.json")
+		if err != nil {
+			fmt.Printf("[ERROR] Failed to load data/bulk_spam.json: %v\n", err)
+			return
+		}
+	} else {
+		t := promptManualTarget()
+		if t.Origin != "" { targets = append(targets, t) }
+	}
+
+	if len(targets) > 0 {
+		RunHybridSpam(targets, headless, phone)
+	}
+}
+
+func promptManualTarget() config.BulkSpamTarget {
+	fmt.Println("\n[INFO] Manual Input for Hybrid Spam")
+	origin := promptManual("Stasiun Asal (Code) :: ")
+	dest := promptManual("Stasiun Tujuan (Code) :: ")
+	date := promptManual("Tanggal (DD/MM/YYYY) :: ")
+	code := promptManual("Kode/Nama Kereta :: ")
+	class := promptManual("Kelas (EKO/EKS/BIS) :: ")
+	
+	return config.BulkSpamTarget{
+		Origin: origin, Destination: dest, Date: date,
+		TrainCode: code, TrainClass: class,
+		Adults: 1,
+	}
+}
+
+func promptManual(label string) string {
+	fmt.Print(label)
+	InputScanner.Scan()
+	return strings.TrimSpace(InputScanner.Text())
 }
 
 func handleLogout() {

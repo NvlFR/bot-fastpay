@@ -1,0 +1,17 @@
+[
+  {
+    "origin": "PSE",
+    "destination": "CNP",
+    "date": "20/02/2026",
+    "train_code": "GAJAHWONG",
+    "train_class": "EKSEKUTIF",
+    "adults": 1,
+    "infants": 0,
+    "passengers": [
+      {
+        "name": "BUDI SANTOSO",
+        "identity": "1234567890123456"
+      }
+    ]
+  }
+]
